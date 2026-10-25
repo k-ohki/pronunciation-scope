@@ -73,8 +73,7 @@ final class AppModel: ObservableObject {
     @Published var modelID: String { didSet { defaults.set(modelID, forKey: "elevenlabs.modelID"); invalidateModels() } }
     @Published var voices: [ElevenLabsClient.Voice] = []
 
-    private static let hint = "Space で「くりかえし練習」。お手本 → あなたの番 → 聞き返し を自動でくり返します。"
-    private static let praise = ["いいね！", "その調子！", "ナイス！", "グッド！", "もう一回いってみよう！"]
+    private static let hint = "Space で反復練習を開始。お手本 → 発音 → 確認 を自動で繰り返します。"
 
     private let defaults = UserDefaults.standard
     let rasters = RasterCache()
@@ -188,11 +187,11 @@ final class AppModel: ObservableObject {
 
     // MARK: - 操作
 
-    /// くりかえし練習の開始・停止
+    /// 反復練習の開始・停止
     func toggleLoop() {
         if looping {
             stopAll()
-            setMessage("おつかれさま！ 右の「あなたの録音」から聞き比べできます。")
+            setMessage("反復練習を停止しました。右の録音一覧から聞き比べできます。")
         } else {
             startLoop()
         }
@@ -233,7 +232,7 @@ final class AppModel: ObservableObject {
         if let a = shownAttempt { play(a) }
     }
 
-    /// 再生・録音・くりかえしをすべて止める
+    /// 再生・録音・反復練習をすべて止める
     func stopAll() {
         task?.cancel()
         task = nil
@@ -245,7 +244,7 @@ final class AppModel: ObservableObject {
 
     private var modelRate: Float { slow ? Self.slowRate : 1 }
 
-    // MARK: - くりかえし練習
+    // MARK: - 反復練習
 
     private func startLoop() {
         stopAll()
@@ -258,7 +257,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// お手本 → 録音 (自動停止) → 自分の声の再生 をくり返す
+    /// お手本 → 録音 (自動停止) → 自分の声の再生 を繰り返す
     private func runLoop() async {
         var misses = 0
         while !Task.isCancelled {
@@ -274,7 +273,7 @@ final class AppModel: ObservableObject {
                 if Task.isCancelled { break }
                 misses += 1
                 if misses >= 2 {
-                    setMessage("声が聞こえなかったので、ひと休みしました。Space でまた始められます。", error: true)
+                    setMessage("音声が検出されなかったため一時停止しました。Space で再開できます。", error: true)
                     break
                 }
                 continue
@@ -333,7 +332,7 @@ final class AppModel: ObservableObject {
         raw.finish()
         var attempt: Attempt?
         if discard || raw.maxRms < 0.004 {
-            if !quiet { setMessage("声が聞こえませんでした。マイクに近づいてもう一度どうぞ。", error: true) }
+            if !quiet { setMessage("音声を検出できませんでした。マイクに近づいて再度発音してください。", error: true) }
         } else {
             let t = trimAndAnalyze(raw)
             let voiced = t.frames.map(\.f0).filter { $0 > 0 }
@@ -346,7 +345,7 @@ final class AppModel: ObservableObject {
             s.selected = a.number
             states[recordingItem] = s
             attempt = a
-            setMessage("\(Self.praise.randomElement()!) テイク \(a.number)" + String(format: " · %.2f 秒", t.duration)
+            setMessage("テイク \(a.number) を録音" + String(format: " · %.2f 秒", t.duration)
                 + (mean > 0 ? " · 声の高さ \(Int(mean.rounded())) Hz" : ""))
         }
         let w = recordWaiter

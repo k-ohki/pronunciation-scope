@@ -162,7 +162,7 @@ private struct CompareCard: View {
         let span = app.compareSpan
         Card(padding: 14) {
             HStack(spacing: 10) {
-                Text("くらべてみよう").font(Theme.round(15, .heavy))
+                Text("比較").font(Theme.round(15, .heavy))
                 Spacer()
                 if app.showFormants {
                     ForEach(0..<3, id: \.self) { j in
@@ -181,7 +181,7 @@ private struct CompareCard: View {
             HStack(spacing: 10) {
                 Text("音の高さ")
                     .font(Theme.round(11, .bold)).foregroundStyle(Theme.muted)
-                    .frame(width: 64)
+                    .frame(width: Lane.controlWidth)
                 PitchCompareView(model: app.model, you: app.youTake, span: span)
             }
             .frame(height: 74)
@@ -192,6 +192,9 @@ private struct CompareCard: View {
 
 private struct Lane: View {
     @EnvironmentObject var app: AppModel
+    /// 左の操作列の幅。音の高さの見出しもこれに揃えて、時間軸を縦に合わせる
+    static let controlWidth: CGFloat = 100
+
     let isModel: Bool
     let span: Double
 
@@ -200,16 +203,30 @@ private struct Lane: View {
         let color = isModel ? Theme.model : Theme.you
         HStack(spacing: 10) {
             VStack(spacing: 4) {
-                Button { isModel ? app.listenModel() : app.playShown() } label: {
-                    Image(systemName: app.isPlaying(take) ? "speaker.wave.2.fill" : "play.fill")
-                        .font(.system(size: 17, weight: .heavy))
-                        .frame(width: 46, height: 46)
+                HStack(spacing: 8) {
+                    Button { isModel ? app.listenModel() : app.playShown() } label: {
+                        Image(systemName: app.isPlaying(take) ? "speaker.wave.2.fill" : "play.fill")
+                            .font(.system(size: 16, weight: .heavy))
+                            .frame(width: 42, height: 42)
+                    }
+                    .buttonStyle(GameButtonStyle(color: color, round: true))
+                    .disabled(!isModel && (app.shownAttempt == nil || app.isRecording))
+                    .help(isModel ? "お手本を再生（M）" : "選択中の録音を再生（P）")
+                    if !isModel {
+                        let stoppable = app.isRecording && !app.looping
+                        Button { app.recordOnce() } label: {
+                            Image(systemName: stoppable ? "stop.fill" : "mic.fill")
+                                .font(.system(size: 16, weight: .heavy))
+                                .frame(width: 42, height: 42)
+                        }
+                        .buttonStyle(GameButtonStyle(color: Theme.rec, round: true))
+                        .disabled(app.looping)
+                        .help("録音（R）。発話が終わると自動で停止します")
+                    }
                 }
-                .buttonStyle(GameButtonStyle(color: color, round: true))
-                .disabled(!isModel && (app.shownAttempt == nil || app.isRecording))
-                Text(isModel ? "お手本" : "あなた").font(Theme.round(12, .heavy)).foregroundStyle(color)
+                Text(isModel ? "お手本" : "自分").font(Theme.round(12, .heavy)).foregroundStyle(color)
             }
-            .frame(width: 64)
+            .frame(width: Lane.controlWidth)
             ZStack(alignment: .topLeading) {
                 SpectrogramLane(take: take, span: span, empty: emptyText)
                 if let meta {
@@ -227,15 +244,15 @@ private struct Lane: View {
 
     private var emptyText: String {
         if isModel { return app.isPreparingModel ? "お手本を準備中…" : "お手本がありません" }
-        return "くりかえし練習（Space）で、あなたの声がここに出ます"
+        return "録音すると、ここに自分の声が表示されます"
     }
 
     private var meta: String? {
         if isModel {
             guard let m = app.model else { return nil }
-            return "\(app.modelLabel) · " + String(format: "%.1f 秒", m.duration) + (app.slow ? " · ゆっくり" : "")
+            return "\(app.modelLabel) · " + String(format: "%.1f 秒", m.duration) + (app.slow ? " · 0.7 倍速" : "")
         }
-        if app.isRecording { return app.phase == .recording ? "● 録音中" : "● どうぞ" }
+        if app.isRecording { return app.phase == .recording ? "● 録音中" : "● 待機中" }
         guard let a = app.shownAttempt else { return nil }
         return "テイク \(a.number) · " + String(format: "%.1f 秒", a.take.duration)
     }
@@ -262,13 +279,13 @@ private struct OptionsButton: View {
                 row("周波数軸") {
                     Segmented(options: [(FreqAxis.lin, "リニア"), (.log, "対数")], selection: $app.axis)
                 }
-                Toggle("フォルマントの点（F1〜F3）を出す", isOn: $app.showFormants)
+                Toggle("フォルマント（F1〜F3）を表示", isOn: $app.showFormants)
                 Divider()
                 Text("お手本").font(Theme.round(13, .heavy))
                 Text(app.model == nil ? "未作成" : app.modelLabel).font(Theme.round(12)).foregroundStyle(Theme.muted)
                 HStack {
-                    Button("作り直す") { app.regenerateModel() }
-                    Button("音声ファイルにする…") { open = false; importing = true }
+                    Button("再生成") { app.regenerateModel() }
+                    Button("音声ファイルを読み込む…") { open = false; importing = true }
                 }
                 Button("ElevenLabs の設定…") { open = false; showSettings = true }
             }
@@ -303,7 +320,7 @@ private struct ControlDock: View {
                             Image(systemName: app.looping ? "stop.fill" : "repeat")
                                 .font(.system(size: 22, weight: .heavy))
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(app.looping ? "ストップ" : "くりかえし練習").font(Theme.round(19, .heavy))
+                                Text(app.looping ? "ストップ" : "反復練習").font(Theme.round(19, .heavy))
                                 Text("Space").font(Theme.round(11, .bold)).opacity(0.85)
                             }
                         }
@@ -312,17 +329,17 @@ private struct ControlDock: View {
                     }
                     .buttonStyle(GameButtonStyle(color: app.looping ? Theme.ink : Theme.loop))
                     .keyboardShortcut(.space, modifiers: [])
-                    .help("お手本 → あなたの番（言い終わると自動で止まる）→ 聞き返し をくり返します")
+                    .help("お手本 → 発音（発話の終了で自動停止）→ 確認 を繰り返します")
                     DockButton(icon: app.isRecording && !app.looping ? "stop.fill" : "mic.fill",
-                               title: app.isRecording && !app.looping ? "止める" : "1回録音",
+                               title: app.isRecording && !app.looping ? "停止" : "録音",
                                key: "r", color: Theme.rec) { app.recordOnce() }
                         .disabled(app.looping)
-                    DockButton(icon: "play.fill", title: "自分を再生", key: "p", color: Theme.you) { app.playShown() }
+                    DockButton(icon: "play.fill", title: "再生", key: "p", color: Theme.you) { app.playShown() }
                         .disabled(app.shownAttempt == nil || app.isRecording)
                 }
                 HStack(spacing: 22) {
-                    Toggle(isOn: $app.slow) { Label("お手本をゆっくり", systemImage: "tortoise.fill") }
-                    Toggle(isOn: $app.replayYou) { Label("録音のあと自分の声を再生", systemImage: "arrow.uturn.backward") }
+                    Toggle(isOn: $app.slow) { Label("お手本を 0.7 倍速で再生", systemImage: "tortoise.fill") }
+                    Toggle(isOn: $app.replayYou) { Label("録音後に自動再生", systemImage: "arrow.uturn.backward") }
                 }
                 .toggleStyle(.switch)
                 .controlSize(.small)
@@ -358,7 +375,7 @@ private struct DockButton: View {
     }
 }
 
-/// いま何をすればいいかを、ひと言で伝える
+/// 現在の状態と次の操作を表示する
 private struct StatusBubble: View {
     @EnvironmentObject var app: AppModel
 
@@ -380,10 +397,10 @@ private struct StatusBubble: View {
     private var content: (String, String, Color) {
         switch app.phase {
         case .preparing: return ("hourglass", "お手本を準備中…", Theme.model)
-        case .playingModel: return ("ear.fill", "お手本をよく聞いてね", Theme.model)
-        case .listening: return ("mic.fill", "どうぞ！ まねして言ってみよう", Theme.rec)
-        case .recording: return ("waveform", "録音中… 言い終わると自動で止まります", Theme.rec)
-        case .playingYou: return ("speaker.wave.2.fill", "あなたの声", Theme.you)
+        case .playingModel: return ("ear.fill", "お手本を再生中", Theme.model)
+        case .listening: return ("mic.fill", "発音してください", Theme.rec)
+        case .recording: return ("waveform", "録音中… 発話が終わると自動で停止します", Theme.rec)
+        case .playingYou: return ("speaker.wave.2.fill", "自分の録音を再生中", Theme.you)
         case .idle:
             return app.messageIsError
                 ? ("exclamationmark.triangle.fill", app.message, Theme.rec)
@@ -391,7 +408,7 @@ private struct StatusBubble: View {
         }
     }
 
-    /// くりかえし練習の 3 ステップ
+    /// 反復練習の 3 ステップ
     private var steps: some View {
         let active: Int? = switch app.phase {
         case .preparing, .playingModel: 0
@@ -399,7 +416,7 @@ private struct StatusBubble: View {
         case .playingYou: 2
         case .idle: nil
         }
-        let labels = [("1", "聞く", Theme.model), ("2", "まねる", Theme.rec), ("3", "たしかめる", Theme.you)]
+        let labels = [("1", "お手本", Theme.model), ("2", "発音", Theme.rec), ("3", "確認", Theme.you)]
         return HStack(spacing: 6) {
             ForEach(labels.indices, id: \.self) { i in
                 let (n, label, color) = labels[i]
@@ -450,7 +467,7 @@ private struct VowelCard: View {
             VowelMapView()
             HStack(spacing: 12) {
                 legend(Theme.model, "お手本")
-                legend(Theme.you, "あなた")
+                legend(Theme.you, "自分")
                 Text("丸＝米国英語の平均").foregroundStyle(Theme.muted)
             }
             .font(Theme.round(11, .medium))
@@ -471,16 +488,16 @@ private struct HistoryCard: View {
     var body: some View {
         Card(padding: 14) {
             HStack {
-                Text("あなたの録音").font(Theme.round(15, .heavy))
+                Text("録音一覧").font(Theme.round(15, .heavy))
                 Spacer()
                 if !app.attempts.isEmpty {
-                    Button("ぜんぶ消す") { app.clearAttempts() }.buttonStyle(SoftButtonStyle(color: Theme.muted))
+                    Button("すべて削除") { app.clearAttempts() }.buttonStyle(SoftButtonStyle(color: Theme.muted))
                 }
             }
             if app.attempts.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "mic.badge.plus").font(.system(size: 26)).foregroundStyle(Theme.line)
-                    Text("練習すると、ここに録音がたまります。\nクリックで聞き比べできます。")
+                    Text("録音はここに保存されます。\nクリックで再生・比較できます。")
                         .multilineTextAlignment(.center)
                         .font(Theme.round(12)).foregroundStyle(Theme.muted)
                 }
