@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import AudioToolbox
+#endif
 import AVFoundation
 import Combine
 import ScopeCore
@@ -114,6 +118,9 @@ final class AppModel: ObservableObject {
            let saved = try? JSONDecoder().decode([PracticeItem].self, from: data) {
             customItems = saved
         }
+        #if os(iOS)
+        AudioSession.configure()
+        #endif
         timer = Timer.publish(every: 1.0 / 30, on: .main, in: .common).autoconnect()
             .sink { [weak self] _ in self?.onTick() }
         let first = item
@@ -359,10 +366,15 @@ final class AppModel: ObservableObject {
         if phase == .preparing { phase = .idle }
     }
 
-    private enum Cue: String { case ready = "Tink", done = "Pop" }
+    private enum Cue { case ready, done }
 
     private func cue(_ c: Cue) {
-        NSSound(named: NSSound.Name(c.rawValue))?.play()
+        #if os(macOS)
+        NSSound(named: c == .ready ? "Tink" : "Pop")?.play()
+        #else
+        // 録音開始・終了のシステムサウンド
+        AudioServicesPlaySystemSound(c == .ready ? 1113 : 1114)
+        #endif
     }
 
     // MARK: - 録音

@@ -7,6 +7,8 @@
 
 **Mac アプリ版**: [mac/](mac/README.md)（SwiftUI。録音の安定化と ElevenLabs によるお手本生成に対応）
 
+**iPad 版**: [ios/](ios/README.md)（Mac 版と同じコードを Xcode でビルド）
+
 ## 開発
 
 ```bash
@@ -36,6 +38,7 @@ src/
   events.ts  audio → ui を疎結合にする小さなイベントバス
 tests/       DSP のテスト
 mac/         macOS ネイティブ版 (Swift Package)
+ios/         iPad 版の Xcode プロジェクト (mac/ のソースを共有)
 ```
 
 設計の詳細と今後の拡張方針は [docs/architecture.md](docs/architecture.md)。

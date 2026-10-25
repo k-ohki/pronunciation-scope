@@ -1,6 +1,17 @@
 import AVFoundation
 import ScopeCore
 
+#if os(iOS)
+/// iPad では再生と録音を同じセッションで扱い、音はスピーカーから出す
+enum AudioSession {
+    static func configure() {
+        let s = AVAudioSession.sharedInstance()
+        try? s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
+        try? s.setActive(true)
+    }
+}
+#endif
+
 /// マイク録音。AVAudioEngine のタップ (オーディオスレッド) でサンプルを受け取り、
 /// UI スレッドの解析とは独立させることで音切れを防ぐ。
 final class Recorder {
@@ -9,11 +20,17 @@ final class Recorder {
 
         var errorDescription: String? {
             switch self {
-            case .permissionDenied: return "マイクの使用が許可されていません。システム設定 → プライバシーとセキュリティ → マイク で許可してください。"
+            case .permissionDenied: return Recorder.permissionHint
             case .noInput: return "マイク入力が見つかりません。"
             }
         }
     }
+
+    #if os(macOS)
+    static let permissionHint = "マイクの使用が許可されていません。システム設定 → プライバシーとセキュリティ → マイク で許可してください。"
+    #else
+    static let permissionHint = "マイクの使用が許可されていません。設定 → プライバシーとセキュリティ → マイク で許可してください。"
+    #endif
 
     private let engine = AVAudioEngine()
     private let lock = NSLock()

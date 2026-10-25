@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "PronunciationScope",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v13), .iOS(.v16)],
     products: [
         .executable(name: "PronunciationScope", targets: ["PronunciationScope"]),
         .library(name: "ScopeCore", targets: ["ScopeCore"]),

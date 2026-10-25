@@ -2,7 +2,8 @@ import ScopeCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// メイン画面: 左にステージ一覧、中央に「お手本 vs あなた」と操作、右に母音マップと録音の履歴
+/// メイン画面: 左にステージ一覧、中央に「お手本 vs あなた」と操作、右に母音マップと録音の履歴。
+/// 幅が足りないとき (iPad の縦向きなど) は右の列を下に回してスクロールにする
 struct ContentView: View {
     @EnvironmentObject var app: AppModel
     @State private var importing = false
@@ -10,22 +11,42 @@ struct ContentView: View {
     @State private var showAddPhrase = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            StageList(showAddPhrase: $showAddPhrase)
-                .frame(width: 230)
-            VStack(spacing: 14) {
-                LessonCard()
-                CompareCard(importing: $importing, showSettings: $showSettings)
-                ControlDock()
+        GeometryReader { geo in
+            let wide = geo.size.width >= 1100
+            HStack(spacing: 0) {
+                StageList(showAddPhrase: $showAddPhrase)
+                    .frame(width: wide ? 230 : 210)
+                if wide {
+                    VStack(spacing: 14) {
+                        LessonCard()
+                        CompareCard(importing: $importing, showSettings: $showSettings)
+                        ControlDock()
+                    }
+                    .padding(.vertical, 18).padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity)
+                    VStack(spacing: 14) {
+                        VowelCard()
+                        HistoryCard()
+                    }
+                    .padding(.vertical, 18).padding(.trailing, 18)
+                    .frame(width: 320)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 14) {
+                            LessonCard()
+                            CompareCard(importing: $importing, showSettings: $showSettings)
+                                .frame(height: 470)
+                            ControlDock()
+                            HStack(alignment: .top, spacing: 14) {
+                                VowelCard()
+                                HistoryCard().frame(height: 380)
+                            }
+                        }
+                        .padding(16)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
             }
-            .padding(.vertical, 18).padding(.horizontal, 16)
-            .frame(maxWidth: .infinity)
-            VStack(spacing: 14) {
-                VowelCard()
-                HistoryCard()
-            }
-            .padding(.vertical, 18).padding(.trailing, 18)
-            .frame(width: 320)
         }
         .background(Theme.bg)
         .foregroundStyle(Theme.ink)
@@ -50,6 +71,13 @@ struct ContentView: View {
 private struct StageList: View {
     @EnvironmentObject var app: AppModel
     @Binding var showAddPhrase: Bool
+
+    /// Mac ではタイトルバーを隠しているので、ウインドウボタンの分だけ下げる
+    #if os(macOS)
+    static let topInset: CGFloat = 40
+    #else
+    static let topInset: CGFloat = 16
+    #endif
 
     var body: some View {
         let items = app.items
@@ -101,7 +129,7 @@ private struct StageList: View {
                 .padding(.bottom, 12)
             }
         }
-        .padding(.top, 40).padding(.horizontal, 12)
+        .padding(.top, StageList.topInset).padding(.horizontal, 12)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.side)
     }
