@@ -68,18 +68,20 @@ final class Recorder {
     }
 }
 
-/// Take の再生
+/// Take の再生 (rate < 1 で音の高さを変えずにゆっくり)
 final class Player {
     private let engine = AVAudioEngine()
     private let node = AVAudioPlayerNode()
+    private let timePitch = AVAudioUnitTimePitch()
     private var generation = 0
 
     init() {
         engine.attach(node)
+        engine.attach(timePitch)
     }
 
     /// 再生を始める。終了時に onEnd がメインスレッドで呼ばれる
-    func play(_ samples: ArraySlice<Float>, sampleRate: Double, onEnd: @escaping () -> Void) throws {
+    func play(_ samples: ArraySlice<Float>, sampleRate: Double, rate: Float = 1, onEnd: @escaping () -> Void) throws {
         stop()
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
@@ -87,7 +89,9 @@ final class Player {
         samples.withUnsafeBufferPointer { src in
             buffer.floatChannelData![0].update(from: src.baseAddress!, count: samples.count)
         }
-        engine.connect(node, to: engine.mainMixerNode, format: format)
+        engine.connect(node, to: timePitch, format: format)
+        engine.connect(timePitch, to: engine.mainMixerNode, format: format)
+        timePitch.rate = rate
         try engine.start()
         generation += 1
         let gen = generation
@@ -109,7 +113,6 @@ final class Player {
 
 /// macOS 標準の音声合成を、スピーカーを通さず直接サンプルとして取り出す
 final class SystemSpeech: NSObject {
-    private let synth = AVSpeechSynthesizer()
 
     static func voice() -> AVSpeechSynthesisVoice? {
         AVSpeechSynthesisVoice.speechVoices()
@@ -125,14 +128,10 @@ final class SystemSpeech: NSObject {
         return u
     }
 
-    func speak(_ text: String) {
-        synth.stopSpeaking(at: .immediate)
-        synth.speak(utterance(text))
-    }
-
-    /// 合成結果を (サンプル, サンプルレート) で返す
+    /// 合成結果を (サンプル, サンプルレート) で返す。項目ごとに先読みするので、呼び出しごとに別の合成器を使う
     func render(_ text: String) async throws -> ([Float], Double) {
-        try await withCheckedThrowingContinuation { cont in
+        let synth = AVSpeechSynthesizer()
+        return try await withCheckedThrowingContinuation { cont in
             var samples: [Float] = []
             var rate = 0.0
             var finished = false
@@ -165,6 +164,7 @@ final class SystemSpeech: NSObject {
             func watchdog() {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                     guard !finished else { return }
+                    _ = synth
                     let idle = !samples.isEmpty && Date().timeIntervalSince(lastReceived) > 0.8
                     if idle || Date().timeIntervalSince(started) > 10 { finish() } else { watchdog() }
                 }

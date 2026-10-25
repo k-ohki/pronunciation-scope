@@ -14,15 +14,15 @@ struct PronunciationScopeApp: App {
         WindowGroup("発音スコープ") {
             ContentView()
                 .environmentObject(model)
-                .frame(minWidth: 1000, minHeight: 720)
-                .preferredColorScheme(.dark)
+                .frame(minWidth: 1180, minHeight: 800)
+                .preferredColorScheme(.light)
         }
         .windowStyle(.hiddenTitleBar)
 
         Settings {
             SettingsView()
                 .environmentObject(model)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(.light)
         }
     }
 }

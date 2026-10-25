@@ -2,49 +2,34 @@ import ScopeCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// メイン画面: 左に練習カード + スコープ、右に母音マップ
+/// メイン画面: 左にステージ一覧、中央に「お手本 vs あなた」と操作、右に母音マップと録音の履歴
 struct ContentView: View {
     @EnvironmentObject var app: AppModel
-    @State private var importSlot: Slot?
+    @State private var importing = false
     @State private var showSettings = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                header
-                chips
-                HStack(alignment: .top, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        PracticeCard(importSlot: $importSlot)
-                        VStack(spacing: 0) {
-                            SpectrogramView().frame(height: 260)
-                            Divider().overlay(Theme.line)
-                            PitchView().frame(height: 78)
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
-                        OptionsBar()
-                        HStack(alignment: .top, spacing: 12) {
-                            TakeStrip(slot: .you, importSlot: $importSlot)
-                            TakeStrip(slot: .model, importSlot: $importSlot)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    VStack(spacing: 14) {
-                        VowelCard()
-                        HowToCard()
-                    }
-                    .frame(width: 380)
-                }
+        HStack(spacing: 0) {
+            StageList()
+                .frame(width: 220)
+            VStack(spacing: 14) {
+                LessonCard()
+                CompareCard(importing: $importing, showSettings: $showSettings)
+                ControlDock()
             }
-            .padding(20)
+            .padding(.vertical, 18).padding(.horizontal, 16)
+            .frame(maxWidth: .infinity)
+            VStack(spacing: 14) {
+                VowelCard()
+                HistoryCard()
+            }
+            .padding(.vertical, 18).padding(.trailing, 18)
+            .frame(width: 320)
         }
         .background(Theme.bg)
-        .foregroundStyle(Theme.fg)
-        .fileImporter(isPresented: Binding(get: { importSlot != nil }, set: { if !$0 { importSlot = nil } }),
-                      allowedContentTypes: [.audio]) { result in
-            if case let .success(url) = result, let slot = importSlot { app.loadFile(url, into: slot) }
-            importSlot = nil
+        .foregroundStyle(Theme.ink)
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.audio]) { result in
+            if case let .success(url) = result { app.loadModelFile(url) }
         }
         .sheet(isPresented: $showSettings) {
             VStack(alignment: .trailing) {
@@ -54,186 +39,488 @@ struct ContentView: View {
             .environmentObject(app)
         }
     }
+}
 
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Text("発音スコープ").font(.system(size: 22, weight: .bold))
-            Text("声を録音して、スペクトログラム・フォルマント・音の高さで自分の英語の発音を見る。")
-                .font(.system(size: 13)).foregroundStyle(Theme.muted)
-            Spacer()
-            Button { showSettings = true } label: { Label("ElevenLabs 設定", systemImage: "gearshape") }
-                .buttonStyle(PanelButtonStyle())
-        }
-    }
+// MARK: - 左: ステージ一覧
 
-    private var chips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+private struct StageList: View {
+    @EnvironmentObject var app: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                ForEach(ScopeCore.Content.items.indices, id: \.self) { i in
-                    let on = i == app.itemIndex
-                    Button { app.itemIndex = i } label: {
-                        Text(ScopeCore.Content.items[i].words)
-                            .font(Theme.word(15))
-                            .padding(.horizontal, 14).padding(.vertical, 6)
-                            .background(on ? Theme.you.opacity(0.14) : Theme.panel, in: Capsule())
-                            .overlay(Capsule().stroke(on ? Theme.you : Theme.line))
-                            .contentShape(Capsule())
+                Image(systemName: "waveform.circle.fill")
+                    .font(.system(size: 26))
+                    .foregroundStyle(Theme.you)
+                Text("発音スコープ").font(Theme.round(18, .heavy))
+            }
+            .padding(.horizontal, 8).padding(.bottom, 12)
+            Text("ステージ").font(Theme.round(11, .bold)).foregroundStyle(Theme.muted).padding(.horizontal, 10)
+            ScrollView {
+                VStack(spacing: 6) {
+                    ForEach(ScopeCore.Content.items.indices, id: \.self) { i in
+                        row(i)
                     }
-                    .buttonStyle(.plain)
                 }
+                .padding(.bottom, 12)
             }
         }
+        .padding(.top, 40).padding(.horizontal, 12)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Theme.side)
+    }
+
+    private func row(_ i: Int) -> some View {
+        let item = ScopeCore.Content.items[i]
+        let on = i == app.itemIndex
+        let count = app.states[i].attempts.count
+        return Button { app.itemIndex = i } label: {
+            HStack(spacing: 10) {
+                Text("\(i + 1)")
+                    .font(Theme.round(13, .heavy))
+                    .foregroundStyle(on ? .white : Theme.muted)
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(on ? Theme.you : Color.white))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.words).font(Theme.round(14, .bold)).lineLimit(1)
+                    Text(item.focus).font(Theme.round(11)).foregroundStyle(Theme.muted).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if count > 0 {
+                    Text("\(count)")
+                        .font(Theme.round(10, .heavy))
+                        .foregroundStyle(Theme.you)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Theme.you.opacity(0.12), in: Capsule())
+                        .help("録音 \(count) 回")
+                }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 7)
+            .background(on ? Color.white : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .shadow(color: .black.opacity(on ? 0.07 : 0), radius: 6, y: 2)
+            .contentShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
     }
 }
 
-private struct PracticeCard: View {
+// MARK: - 中央: 練習カード
+
+private struct LessonCard: View {
     @EnvironmentObject var app: AppModel
-    @Binding var importSlot: Slot?
 
     var body: some View {
         let item = app.item
-        let recordingYou = app.liveSlot == .you
         Card {
-            Text(item.focus.uppercased()).font(.system(size: 11)).tracking(1).foregroundStyle(Theme.you)
-            HStack(alignment: .firstTextBaseline, spacing: 16) {
-                Text(item.words).font(Theme.word(34, bold: true))
-                Text(item.ipa).font(Theme.word(20)).foregroundStyle(Theme.muted)
-            }
-            Text(item.tip).foregroundStyle(Theme.tip).frame(maxWidth: 620, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                Button { app.toggleRecording(.you) } label: {
+            HStack(alignment: .center, spacing: 14) {
+                step("chevron.left", key: .leftArrow) { app.previous() }
+                VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
-                        RoundedRectangle(cornerRadius: recordingYou ? 2 : 5).fill(.white).frame(width: 10, height: 10)
-                        Text(recordingYou ? "停止" : "録音")
+                        Text(item.focus)
+                            .font(Theme.round(12, .heavy))
+                            .foregroundStyle(Theme.you)
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(Theme.you.opacity(0.12), in: Capsule())
+                        Text("ステージ \(app.itemIndex + 1) / \(app.states.count)")
+                            .font(Theme.round(12, .medium)).foregroundStyle(Theme.muted)
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: 14) {
+                        Text(item.words).font(Theme.round(38, .heavy))
+                        Text(item.ipa).font(Theme.round(19, .medium)).foregroundStyle(Theme.muted)
+                    }
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "lightbulb.fill").foregroundStyle(Theme.loop)
+                        Text(item.tip).font(Theme.round(13)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.soft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                step("chevron.right", key: .rightArrow) { app.next() }
+            }
+        }
+    }
+
+    private func step(_ icon: String, key: KeyEquivalent, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 16, weight: .heavy)).frame(width: 36, height: 36)
+        }
+        .buttonStyle(GameButtonStyle(color: Color(hex: 0xB9BECA), round: true))
+        .keyboardShortcut(key, modifiers: [])
+        .help("前後のステージへ（← →）")
+    }
+}
+
+// MARK: - 中央: お手本とあなたを並べて比べる
+
+private struct CompareCard: View {
+    @EnvironmentObject var app: AppModel
+    @Binding var importing: Bool
+    @Binding var showSettings: Bool
+
+    var body: some View {
+        let span = app.compareSpan
+        Card(padding: 14) {
+            HStack(spacing: 10) {
+                Text("くらべてみよう").font(Theme.round(15, .heavy))
+                Spacer()
+                if app.showFormants {
+                    ForEach(0..<3, id: \.self) { j in
+                        HStack(spacing: 4) {
+                            Circle().fill([Theme.f1, Theme.f2, Theme.f3][j])
+                                .overlay(Circle().stroke(Theme.line))
+                                .frame(width: 9, height: 9)
+                            Text("F\(j + 1)").font(Theme.round(11, .bold)).foregroundStyle(Theme.muted)
+                        }
                     }
                 }
-                .buttonStyle(PanelButtonStyle(prominent: Theme.rec))
-                .keyboardShortcut(.space, modifiers: [])
-                .disabled(app.isRecording && !recordingYou)
-
-                Button("お手本を聞く") { app.listenToExample() }
-                    .buttonStyle(PanelButtonStyle())
-                    .disabled(app.isGenerating)
-                Button(app.isGenerating ? "生成中…" : (app.hasElevenLabs ? "ElevenLabs でお手本を作る" : "合成音声をお手本にする")) {
-                    app.generateModel()
-                }
-                .buttonStyle(PanelButtonStyle())
-                .disabled(app.isGenerating || app.isRecording)
-                .help("マイクを通さず、合成音声を直接お手本として取り込みます")
-                Button("音声ファイル") { importSlot = .you }.buttonStyle(PanelButtonStyle())
+                OptionsButton(importing: $importing, showSettings: $showSettings)
             }
-            Text(app.status)
-                .font(.system(size: 13))
-                .foregroundStyle(app.statusIsError ? Color(hex: 0xff9a9d) : Theme.muted)
-                .frame(minHeight: 18, alignment: .leading)
+            Lane(isModel: true, span: span)
+            Lane(isModel: false, span: span)
+            HStack(spacing: 10) {
+                Text("音の高さ")
+                    .font(Theme.round(11, .bold)).foregroundStyle(Theme.muted)
+                    .frame(width: 64)
+                PitchCompareView(model: app.model, you: app.youTake, span: span)
+            }
+            .frame(height: 74)
         }
+        .frame(maxHeight: .infinity)
     }
 }
 
-private struct OptionsBar: View {
+private struct Lane: View {
     @EnvironmentObject var app: AppModel
+    let isModel: Bool
+    let span: Double
 
     var body: some View {
-        HStack(spacing: 16) {
-            HStack(spacing: 6) {
-                Text("表示")
-                Segmented(options: [(DisplayMode.wide, "フォルマント"), (.narrow, "倍音")], selection: $app.mode)
+        let take = isModel ? app.model : app.youTake
+        let color = isModel ? Theme.model : Theme.you
+        HStack(spacing: 10) {
+            VStack(spacing: 4) {
+                Button { isModel ? app.listenModel() : app.playShown() } label: {
+                    Image(systemName: app.isPlaying(take) ? "speaker.wave.2.fill" : "play.fill")
+                        .font(.system(size: 17, weight: .heavy))
+                        .frame(width: 46, height: 46)
+                }
+                .buttonStyle(GameButtonStyle(color: color, round: true))
+                .disabled(!isModel && (app.shownAttempt == nil || app.isRecording))
+                Text(isModel ? "お手本" : "あなた").font(Theme.round(12, .heavy)).foregroundStyle(color)
             }
-            HStack(spacing: 6) {
-                Text("周波数軸")
-                Segmented(options: [(FreqAxis.lin, "リニア"), (.log, "対数")], selection: $app.axis)
-            }
-            Toggle("フォルマント", isOn: $app.showFormants).toggleStyle(.checkbox)
-            ForEach(0..<3, id: \.self) { j in
-                let name = "F\(j + 1)", color = [Theme.f1, Theme.f2, Theme.f3][j]
-                HStack(spacing: 4) {
-                    RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 10)
-                    Text(name)
+            .frame(width: 64)
+            ZStack(alignment: .topLeading) {
+                SpectrogramLane(take: take, span: span, empty: emptyText)
+                if let meta {
+                    Text(meta)
+                        .font(Theme.round(11, .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 9).padding(.vertical, 4)
+                        .background(color.opacity(0.85), in: Capsule())
+                        .padding(8)
                 }
             }
+        }
+        .frame(minHeight: 96, maxHeight: .infinity)
+    }
+
+    private var emptyText: String {
+        if isModel { return app.isPreparingModel ? "お手本を準備中…" : "お手本がありません" }
+        return "くりかえし練習（Space）で、あなたの声がここに出ます"
+    }
+
+    private var meta: String? {
+        if isModel {
+            guard let m = app.model else { return nil }
+            return "\(app.modelLabel) · " + String(format: "%.1f 秒", m.duration) + (app.slow ? " · ゆっくり" : "")
+        }
+        if app.isRecording { return app.phase == .recording ? "● 録音中" : "● どうぞ" }
+        guard let a = app.shownAttempt else { return nil }
+        return "テイク \(a.number) · " + String(format: "%.1f 秒", a.take.duration)
+    }
+}
+
+/// 表示の細かい設定やお手本の差し替えはここにまとめる
+private struct OptionsButton: View {
+    @EnvironmentObject var app: AppModel
+    @Binding var importing: Bool
+    @Binding var showSettings: Bool
+    @State private var open = false
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            Label("表示とお手本", systemImage: "slider.horizontal.3")
+        }
+        .buttonStyle(SoftButtonStyle())
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("表示").font(Theme.round(13, .heavy))
+                row("スペクトログラム") {
+                    Segmented(options: [(DisplayMode.wide, "フォルマント"), (.narrow, "倍音")], selection: $app.mode)
+                }
+                row("周波数軸") {
+                    Segmented(options: [(FreqAxis.lin, "リニア"), (.log, "対数")], selection: $app.axis)
+                }
+                Toggle("フォルマントの点（F1〜F3）を出す", isOn: $app.showFormants)
+                Divider()
+                Text("お手本").font(Theme.round(13, .heavy))
+                Text(app.model == nil ? "未作成" : app.modelLabel).font(Theme.round(12)).foregroundStyle(Theme.muted)
+                HStack {
+                    Button("作り直す") { app.regenerateModel() }
+                    Button("音声ファイルにする…") { open = false; importing = true }
+                }
+                Button("ElevenLabs の設定…") { open = false; showSettings = true }
+            }
+            .font(Theme.round(12))
+            .padding(18)
+            .frame(width: 320)
+        }
+    }
+
+    private func row<C: View>(_ title: String, @ViewBuilder _ control: () -> C) -> some View {
+        HStack {
+            Text(title).font(Theme.round(12)).foregroundStyle(Theme.muted)
             Spacer()
+            control()
         }
-        .font(.system(size: 12))
-        .foregroundStyle(Theme.muted)
     }
 }
 
-private struct TakeStrip: View {
+// MARK: - 中央下: 操作
+
+private struct ControlDock: View {
     @EnvironmentObject var app: AppModel
-    let slot: Slot
-    @Binding var importSlot: Slot?
 
     var body: some View {
-        let color = Theme.color(for: slot)
-        let take = slot == .you ? app.you : app.model
-        let recordingHere = app.liveSlot == slot
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(slot == .you ? "あなた" : "お手本").font(.system(size: 13, weight: .bold)).foregroundStyle(color)
-                Spacer()
-                Text(meta(take)).font(Theme.mono).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.middle)
-            }
-            MiniSpectrogram(slot: slot)
-                .frame(height: 70)
-                .onTapGesture { app.selected = slot }
-            HStack(spacing: 6) {
-                Button("▶ 再生") { app.play(slot) }.disabled(take == nil)
-                if slot == .you {
-                    Button("お手本にする") { app.moveYouToModel() }.disabled(take == nil)
-                        .help("この録音をお手本に移す")
-                } else {
-                    Button(recordingHere ? "■ 停止" : "● 録音") { app.toggleRecording(.model) }
-                        .disabled(app.isRecording && !recordingHere)
-                    Button("ファイル") { importSlot = .model }
+        Card(padding: 16) {
+            VStack(spacing: 14) {
+                StatusBubble()
+                HStack(alignment: .top, spacing: 26) {
+                    DockButton(icon: "speaker.wave.2.fill", title: "お手本", key: "m", color: Theme.model) { app.listenModel() }
+                    Button { app.toggleLoop() } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: app.looping ? "stop.fill" : "repeat")
+                                .font(.system(size: 22, weight: .heavy))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(app.looping ? "ストップ" : "くりかえし練習").font(Theme.round(19, .heavy))
+                                Text("Space").font(Theme.round(11, .bold)).opacity(0.85)
+                            }
+                        }
+                        .padding(.horizontal, 30)
+                        .frame(height: 64)
+                    }
+                    .buttonStyle(GameButtonStyle(color: app.looping ? Theme.ink : Theme.loop))
+                    .keyboardShortcut(.space, modifiers: [])
+                    .help("お手本 → あなたの番（言い終わると自動で止まる）→ 聞き返し をくり返します")
+                    DockButton(icon: app.isRecording && !app.looping ? "stop.fill" : "mic.fill",
+                               title: app.isRecording && !app.looping ? "止める" : "1回録音",
+                               key: "r", color: Theme.rec) { app.recordOnce() }
+                        .disabled(app.looping)
+                    DockButton(icon: "play.fill", title: "自分を再生", key: "p", color: Theme.you) { app.playShown() }
+                        .disabled(app.shownAttempt == nil || app.isRecording)
                 }
+                HStack(spacing: 22) {
+                    Toggle(isOn: $app.slow) { Label("お手本をゆっくり", systemImage: "tortoise.fill") }
+                    Toggle(isOn: $app.replayYou) { Label("録音のあと自分の声を再生", systemImage: "arrow.uturn.backward") }
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .font(Theme.round(12, .medium))
+                .foregroundStyle(Theme.muted)
             }
-            .buttonStyle(PanelButtonStyle())
-            .font(.system(size: 12))
+            .frame(maxWidth: .infinity)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(app.selected == slot ? color : Theme.line))
-    }
-
-    private func meta(_ t: Take?) -> String {
-        guard let t else { return slot == .you ? "未録音" : "" }
-        let dur = String(format: "%.2f s", t.duration)
-        return slot == .you ? dur : "\(app.modelLabel) · \(dur)"
     }
 }
+
+private struct DockButton: View {
+    let icon: String
+    let title: String
+    let key: KeyEquivalent
+    let color: Color
+    let action: () -> Void
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Button(action: action) {
+                Image(systemName: icon).font(.system(size: 20, weight: .heavy)).frame(width: 56, height: 56)
+            }
+            .buttonStyle(GameButtonStyle(color: color, round: true))
+            .keyboardShortcut(key, modifiers: [])
+            Text(title).font(Theme.round(12, .bold))
+            Text(String(key.character).uppercased())
+                .font(Theme.round(10, .heavy)).foregroundStyle(Theme.muted)
+                .frame(width: 18, height: 16)
+                .background(Theme.soft, in: RoundedRectangle(cornerRadius: 4))
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.line))
+        }
+    }
+}
+
+/// いま何をすればいいかを、ひと言で伝える
+private struct StatusBubble: View {
+    @EnvironmentObject var app: AppModel
+
+    var body: some View {
+        let (icon, text, color) = content
+        VStack(spacing: 10) {
+            if app.looping { steps }
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.system(size: 17, weight: .heavy)).foregroundStyle(color)
+                Text(text).font(Theme.round(15, .bold)).lineLimit(2)
+                if app.isRecording { LevelMeter(level: app.level, active: app.phase == .recording) }
+            }
+            .padding(.horizontal, 18).frame(minHeight: 42)
+            .background(color.opacity(0.12), in: Capsule())
+        }
+        .animation(.easeInOut(duration: 0.2), value: app.phase)
+    }
+
+    private var content: (String, String, Color) {
+        switch app.phase {
+        case .preparing: return ("hourglass", "お手本を準備中…", Theme.model)
+        case .playingModel: return ("ear.fill", "お手本をよく聞いてね", Theme.model)
+        case .listening: return ("mic.fill", "どうぞ！ まねして言ってみよう", Theme.rec)
+        case .recording: return ("waveform", "録音中… 言い終わると自動で止まります", Theme.rec)
+        case .playingYou: return ("speaker.wave.2.fill", "あなたの声", Theme.you)
+        case .idle:
+            return app.messageIsError
+                ? ("exclamationmark.triangle.fill", app.message, Theme.rec)
+                : ("sparkles", app.message, Theme.loop)
+        }
+    }
+
+    /// くりかえし練習の 3 ステップ
+    private var steps: some View {
+        let active: Int? = switch app.phase {
+        case .preparing, .playingModel: 0
+        case .listening, .recording: 1
+        case .playingYou: 2
+        case .idle: nil
+        }
+        let labels = [("1", "聞く", Theme.model), ("2", "まねる", Theme.rec), ("3", "たしかめる", Theme.you)]
+        return HStack(spacing: 6) {
+            ForEach(labels.indices, id: \.self) { i in
+                let (n, label, color) = labels[i]
+                let on = active == i
+                HStack(spacing: 5) {
+                    Text(n).font(Theme.round(11, .heavy))
+                        .foregroundStyle(on ? color : .white)
+                        .frame(width: 18, height: 18)
+                        .background(Circle().fill(on ? .white : Theme.muted.opacity(0.5)))
+                    Text(label).font(Theme.round(12, .heavy))
+                }
+                .foregroundStyle(on ? .white : Theme.muted)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(on ? color : Theme.soft, in: Capsule())
+                if i < 2 { Image(systemName: "chevron.right").font(.system(size: 10, weight: .heavy)).foregroundStyle(Theme.line) }
+            }
+        }
+    }
+}
+
+private struct LevelMeter: View {
+    let level: Float
+    let active: Bool
+
+    var body: some View {
+        let v = CGFloat(min(1, (Double(level) / 0.2).squareRoot()))
+        Capsule().fill(Theme.line)
+            .frame(width: 90, height: 8)
+            .overlay(alignment: .leading) {
+                Capsule().fill(active ? Theme.rec : Theme.muted).frame(width: max(8, 90 * v))
+            }
+            .animation(.linear(duration: 0.05), value: level)
+    }
+}
+
+// MARK: - 右: 母音マップと録音の履歴
 
 private struct VowelCard: View {
     @EnvironmentObject var app: AppModel
 
     var body: some View {
-        Card {
+        Card(padding: 14) {
             HStack {
-                Text("母音マップ（F1 × F2）").font(.system(size: 14, weight: .bold))
+                Text("母音マップ").font(Theme.round(15, .heavy))
                 Spacer()
                 Segmented(options: [(VoiceType.male, "声 低め"), (.female, "声 高め")], selection: $app.voiceType)
             }
             VowelMapView()
-            Text("点＝母音を発音している間の舌の位置の目安。左ほど舌が前（F2 高い）、下ほど口が大きく開く（F1 高い）。丸は米国英語話者の平均値（Hillenbrand ほか 1995）。")
-                .font(.system(size: 12)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 12) {
+                legend(Theme.model, "お手本")
+                legend(Theme.you, "あなた")
+                Text("丸＝米国英語の平均").foregroundStyle(Theme.muted)
+            }
+            .font(Theme.round(11, .medium))
+        }
+    }
+
+    private func legend(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            Text(text)
         }
     }
 }
 
-private struct HowToCard: View {
+private struct HistoryCard: View {
+    @EnvironmentObject var app: AppModel
+
     var body: some View {
-        Card {
-            Text("使い方").font(.system(size: 14, weight: .bold))
-            VStack(alignment: .leading, spacing: 4) {
-                Text("1. 上で練習する音を選ぶ")
-                Text("2. 「お手本を聞く」で聞き、録音（Space）で発音。もう一度押すと停止")
-                Text("3. 白・水色・緑の点（F1〜F3）と母音マップの点を、お手本と見比べる")
-                Text("4. ElevenLabs の音声・音声ファイル・自分の録音を「お手本」に入れて並べて比較")
+        Card(padding: 14) {
+            HStack {
+                Text("あなたの録音").font(Theme.round(15, .heavy))
+                Spacer()
+                if !app.attempts.isEmpty {
+                    Button("ぜんぶ消す") { app.clearAttempts() }.buttonStyle(SoftButtonStyle(color: Theme.muted))
+                }
             }
-            .font(.system(size: 13)).foregroundStyle(Theme.tip).fixedSize(horizontal: false, vertical: true)
-            Text("フォルマント＝声道の共鳴。舌と唇の形で決まり、母音や R/L の違いがここに出ます。「倍音」表示にすると声の高さの縞が見えます。")
-                .font(.system(size: 12)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            if app.attempts.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "mic.badge.plus").font(.system(size: 26)).foregroundStyle(Theme.line)
+                    Text("練習すると、ここに録音がたまります。\nクリックで聞き比べできます。")
+                        .multilineTextAlignment(.center)
+                        .font(Theme.round(12)).foregroundStyle(Theme.muted)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 18)
+            } else {
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(app.attempts) { row($0) }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
         }
+    }
+
+    private func row(_ a: Attempt) -> some View {
+        let on = app.shownAttempt?.number == a.number
+        return Button { app.play(a) } label: {
+            HStack(spacing: 10) {
+                Text("\(a.number)")
+                    .font(Theme.round(12, .heavy))
+                    .foregroundStyle(on ? .white : Theme.you)
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(on ? Theme.you : Theme.you.opacity(0.12)))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("テイク \(a.number)").font(Theme.round(13, .bold))
+                    Text(String(format: "%.1f 秒", a.take.duration) + (a.meanF0 > 0 ? " · \(Int(a.meanF0.rounded())) Hz" : ""))
+                        .font(Theme.round(11)).foregroundStyle(Theme.muted)
+                }
+                Spacer(minLength: 0)
+                MiniSpectrogram(take: a.take).frame(width: 84, height: 30)
+                Image(systemName: app.isPlaying(a.take) ? "speaker.wave.2.fill" : "play.circle.fill")
+                    .font(.system(size: 18)).foregroundStyle(Theme.you)
+            }
+            .padding(8)
+            .background(on ? Theme.you.opacity(0.07) : Theme.soft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(on ? Theme.you.opacity(0.5) : .clear, lineWidth: 1.5))
+            .contentShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .disabled(app.isRecording)
     }
 }

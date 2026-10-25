@@ -1,28 +1,30 @@
 import SwiftUI
 
-/// Web 版と同じ配色 (計器コンソール風のダークテーマ)
+/// 明るい地に、押せるものがひと目でわかる色をのせたゲーム機風の配色
 enum Theme {
-    static let bg = Color(hex: 0x0b0d12)
-    static let panel = Color(hex: 0x12161e)
-    static let panel2 = Color(hex: 0x181d27)
-    static let line = Color(hex: 0x252c39)
-    static let fg = Color(hex: 0xe7e9ef)
-    static let muted = Color(hex: 0x8a93a6)
-    static let you = Color(hex: 0xffb547)
-    static let model = Color(hex: 0x5ee7ff)
-    static let rec = Color(hex: 0xff5a5f)
+    static let bg = Color(hex: 0xECEEF3)
+    static let side = Color(hex: 0xE2E5EC)
+    static let card = Color.white
+    static let soft = Color(hex: 0xF3F4F8)
+    static let line = Color(hex: 0xDFE2EA)
+    static let ink = Color(hex: 0x23262E)
+    static let muted = Color(hex: 0x878C9B)
+    /// お手本 (青) とあなた (赤)
+    static let model = Color(hex: 0x00A6E6)
+    static let you = Color(hex: 0xFF4D63)
+    static let loop = Color(hex: 0xFFAE00)
+    static let rec = Color(hex: 0xF0384C)
+    // スペクトログラム (暗い画面) の上で使う色
+    static let scope = Color(hex: 0x15171D)
+    static let scopeText = Color(hex: 0x9AA0AE)
     static let f1 = Color.white
-    static let f2 = Color(hex: 0x5ee7ff)
-    static let f3 = Color(hex: 0xa8f06a)
-    static let scope = Color(hex: 0x05060a)
-    static let tip = Color(hex: 0xc9cedb)
+    static let f2 = Color(hex: 0xFFE14D)
+    static let f3 = Color(hex: 0x7CF07C)
 
-    static let mono = Font.system(size: 11, design: .monospaced)
-    static func word(_ size: CGFloat, bold: Bool = false) -> Font {
-        .system(size: size, weight: bold ? .bold : .regular, design: .serif)
+    static let mono = Font.system(size: 10, design: .monospaced)
+    static func round(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight, design: .rounded)
     }
-
-    static func color(for slot: Slot) -> Color { slot == .you ? you : model }
 }
 
 extension Color {
@@ -31,16 +33,17 @@ extension Color {
     }
 }
 
-/// パネル風の背景
+/// 白い角丸のカード
 struct Card<Content: View>: View {
+    var padding: CGFloat = 16
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) { content }
-            .padding(16)
+        VStack(alignment: .leading, spacing: 12) { content }
+            .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .shadow(color: .black.opacity(0.06), radius: 10, y: 3)
     }
 }
 
@@ -50,36 +53,76 @@ struct Segmented<T: Hashable>: View {
     @Binding var selection: T
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 2) {
             ForEach(options.indices, id: \.self) { i in
                 let (value, label) = options[i]
+                let on = selection == value
                 Button { selection = value } label: {
                     Text(label)
-                        .font(.system(size: 12))
+                        .font(Theme.round(12, on ? .bold : .medium))
                         .padding(.horizontal, 10).padding(.vertical, 5)
-                        .foregroundStyle(selection == value ? Theme.fg : Theme.muted)
-                        .background(selection == value ? Color(hex: 0x2a3242) : Theme.panel2)
-                        .contentShape(Rectangle())
+                        .foregroundStyle(on ? Theme.ink : Theme.muted)
+                        .background(on ? Color.white : .clear, in: Capsule())
+                        .shadow(color: .black.opacity(on ? 0.08 : 0), radius: 2, y: 1)
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line))
+        .padding(3)
+        .background(Theme.soft, in: Capsule())
+        .overlay(Capsule().stroke(Theme.line))
     }
 }
 
-struct PanelButtonStyle: ButtonStyle {
-    var prominent: Color?
+/// 押し込むと沈む、ゲーム機のボタン風。round なら丸、そうでなければカプセル型
+struct GameButtonStyle: ButtonStyle {
+    var color: Color
+    var round = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        if round {
+            Pressable(shape: Circle(), color: color, pressed: configuration.isPressed) { configuration.label }
+        } else {
+            Pressable(shape: Capsule(), color: color, pressed: configuration.isPressed) { configuration.label }
+        }
+    }
+}
+
+private struct Pressable<S: Shape, Label: View>: View {
+    let shape: S
+    let color: Color
+    let pressed: Bool
+    @ViewBuilder var label: Label
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        let depth: CGFloat = 4
+        let face = enabled ? color : Color(hex: 0xC5C9D3)
+        label
+            .foregroundStyle(.white)
+            .background(shape.fill(face))
+            .background(shape.fill(face).overlay(shape.fill(.black.opacity(0.22))).offset(y: pressed ? 0 : depth))
+            .offset(y: pressed ? depth : 0)
+            .padding(.bottom, depth)
+            .contentShape(shape)
+            .animation(.spring(response: 0.16, dampingFraction: 0.6), value: pressed)
+    }
+}
+
+/// 小さな白いボタン (補助的な操作)
+struct SoftButtonStyle: ButtonStyle {
+    var color: Color = Theme.ink
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: prominent == nil ? 13 : 15, weight: prominent == nil ? .regular : .bold))
-            .padding(.horizontal, prominent == nil ? 14 : 20).padding(.vertical, prominent == nil ? 8 : 10)
-            .foregroundStyle(prominent == nil ? Theme.fg : .white)
-            .background(prominent ?? Theme.panel2, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(prominent ?? Theme.line))
-            .opacity(configuration.isPressed ? 0.75 : 1)
+            .font(Theme.round(12, .bold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(Theme.soft, in: Capsule())
+            .overlay(Capsule().stroke(Theme.line))
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(.spring(response: 0.16), value: configuration.isPressed)
     }
 }
 
