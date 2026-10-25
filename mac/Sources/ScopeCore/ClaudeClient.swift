@@ -54,7 +54,7 @@ public struct ClaudeClient: Sendable {
             case .missingAPIKey: return "Claude の API キーが設定されていません。設定画面で入力してください。"
             case let .http(status, message):
                 switch status {
-                case 401: return "Claude の API キーが正しくありません (401)。"
+                case 401, 403: return "Claude の API キーが正しくないか、使えません (\(status))。入力し直してください。"
                 case 429: return "Claude の利用上限に達しました (429)。しばらく待ってから再度お試しください。"
                 case 529: return "Claude が混み合っています (529)。しばらく待ってから再度お試しください。"
                 default: return "Claude エラー (\(status)): \(message)"

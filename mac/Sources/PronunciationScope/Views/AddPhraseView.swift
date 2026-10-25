@@ -41,12 +41,11 @@ struct AddPhraseView: View {
                     if !app.hasAnthropic {
                         Image(systemName: "key.fill").foregroundStyle(Theme.muted)
                         Text("Claude の API キーが未設定です").font(Theme.round(12)).foregroundStyle(Theme.muted)
-                        Button("設定を開く") {
-                            dismiss()
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { showSettings = true }
-                        }
-                        .buttonStyle(SoftButtonStyle())
                     }
+                    Button { openSettings() } label: {
+                        Label(app.hasAnthropic ? "API キーを変更" : "API キーを設定", systemImage: "key")
+                    }
+                    .buttonStyle(SoftButtonStyle())
                     Spacer()
                     if app.isGeneratingPhrases { ProgressView().controlSize(.small) }
                     Button(action: generate) {
@@ -67,9 +66,22 @@ struct AddPhraseView: View {
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.soft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                } else if app.messageIsError && !app.isGeneratingPhrases && app.hasAnthropic {
-                    Text(app.message).font(Theme.round(12)).foregroundStyle(Theme.rec)
-                        .fixedSize(horizontal: false, vertical: true)
+                } else if let failure = app.phraseError, !app.isGeneratingPhrases {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(failure.message, systemImage: "exclamationmark.triangle.fill")
+                            .font(Theme.round(12)).foregroundStyle(Theme.rec)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if failure.isKeyProblem {
+                            Button { openSettings() } label: {
+                                Label("API キーを入力し直す", systemImage: "key.fill")
+                                    .font(Theme.round(13, .heavy)).padding(.horizontal, 16).frame(height: 30)
+                            }
+                            .buttonStyle(GameButtonStyle(color: Theme.rec))
+                        }
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.rec.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
             }
 
@@ -87,6 +99,12 @@ struct AddPhraseView: View {
         guard !phrase.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         app.addPhrase(phrase)
         dismiss()
+    }
+
+    /// この画面を閉じてから設定を開く (iPad ではシートを重ねて出せない)
+    private func openSettings() {
+        dismiss()
+        presentAfterDismiss { showSettings = true }
     }
 
     private func generate() {

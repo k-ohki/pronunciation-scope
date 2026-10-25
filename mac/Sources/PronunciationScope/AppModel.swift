@@ -29,6 +29,12 @@ struct Attempt: Identifiable {
     var id: Int { number }
 }
 
+/// フレーズ生成の失敗
+struct PhraseError: Equatable {
+    let message: String
+    let isKeyProblem: Bool
+}
+
 /// 練習項目ごとの状態 (お手本と録音の履歴)
 struct ItemState {
     var model: Take?
@@ -63,6 +69,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var states: [String: ItemState] = [:]
     @Published private(set) var generating: Set<String> = []
     @Published private(set) var isGeneratingPhrases = false
+    /// 直近のフレーズ生成の失敗 (キーの問題なら設定し直しを促す)
+    @Published private(set) var phraseError: PhraseError?
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var looping = false
     @Published private(set) var live: Take?
@@ -80,7 +88,7 @@ final class AppModel: ObservableObject {
     @Published var voiceName: String { didSet { defaults.set(voiceName, forKey: "elevenlabs.voiceName") } }
     @Published var modelID: String { didSet { defaults.set(modelID, forKey: "elevenlabs.modelID"); invalidateModels() } }
     // Claude (フレーズ生成) の API キー
-    @Published var anthropicKey: String { didSet { Keychain.write(anthropicKey, for: "anthropic") } }
+    @Published var anthropicKey: String { didSet { Keychain.write(anthropicKey, for: "anthropic"); phraseError = nil } }
     @Published var voices: [ElevenLabsClient.Voice] = []
 
     private static let hint = "Space で反復練習を開始。お手本 → 発音 → 確認 を自動で繰り返します。"
@@ -247,6 +255,7 @@ final class AppModel: ObservableObject {
         let theme = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !theme.isEmpty, !isGeneratingPhrases else { return nil }
         isGeneratingPhrases = true
+        phraseError = nil
         defer { isGeneratingPhrases = false }
         do {
             let result = try await ClaudeClient(apiKey: anthropicKey).generatePhrases(request: theme)
@@ -255,6 +264,12 @@ final class AppModel: ObservableObject {
             setMessage("Haiku が \(new.count) 個のフレーズを追加しました。")
             return (new.count, result.countReason)
         } catch {
+            let keyProblem: Bool
+            switch error as? ClaudeClient.ClientError {
+            case .missingAPIKey, .http(status: 401, _), .http(status: 403, _): keyProblem = true
+            default: keyProblem = false
+            }
+            phraseError = PhraseError(message: error.localizedDescription, isKeyProblem: keyProblem)
             setMessage(error.localizedDescription, error: true)
             return nil
         }

@@ -17,7 +17,7 @@ struct SettingsView: View {
                     Button("保存", action: saveKey).disabled(keyDraft == app.apiKey)
                     Button("削除") { keyDraft = ""; saveKey() }.disabled(app.apiKey.isEmpty)
                     Spacer()
-                    Text(app.hasElevenLabs ? "設定済み（キーチェーンに保存）" : "未設定 — macOS 標準の音声を使います")
+                    Text(app.hasElevenLabs ? "設定済み（キーチェーンに保存）" : "未設定 — 端末標準の音声を使います")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } header: {
@@ -69,6 +69,11 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        #if os(iOS)
+        // iPad のフォームでは、1 行に並べたボタンが行のタップで全部反応してしまう
+        // (「保存」を押すと「削除」も走ってキーが消える)。borderless にすると個別に押せる
+        .buttonStyle(.borderless)
+        #endif
         .frame(width: 520)
         .padding(.vertical, 8)
         .onAppear { keyDraft = app.apiKey; claudeDraft = app.anthropicKey }

@@ -358,29 +358,40 @@ private struct OptionsButton: View {
             Label("表示とお手本", systemImage: "slider.horizontal.3")
         }
         .buttonStyle(SoftButtonStyle())
-        .popover(isPresented: $open, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("表示").font(Theme.round(13, .heavy))
-                row("スペクトログラム") {
-                    Segmented(options: [(DisplayMode.wide, "フォルマント"), (.narrow, "倍音")], selection: $app.mode)
+        .popover(isPresented: $open, arrowEdge: .top) {
+            // iPad では画面の残りが狭いと全部入らないので、スクロールできるようにする
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("表示").font(Theme.round(13, .heavy))
+                    row("スペクトログラム") {
+                        Segmented(options: [(DisplayMode.wide, "フォルマント"), (.narrow, "倍音")], selection: $app.mode)
+                    }
+                    row("周波数軸") {
+                        Segmented(options: [(FreqAxis.lin, "リニア"), (.log, "対数")], selection: $app.axis)
+                    }
+                    Toggle("フォルマント（F1〜F3）を表示", isOn: $app.showFormants)
+                    Divider()
+                    Text("お手本").font(Theme.round(13, .heavy))
+                    Text(app.model == nil ? "未作成" : app.modelLabel).font(Theme.round(12)).foregroundStyle(Theme.muted)
+                    HStack {
+                        Button("再生成") { app.regenerateModel() }
+                        Button("音声ファイルを読み込む…") { closeThen { importing = true } }
+                    }
+                    Divider()
+                    Button("API キーの設定（ElevenLabs / Claude）…") { closeThen { showSettings = true } }
                 }
-                row("周波数軸") {
-                    Segmented(options: [(FreqAxis.lin, "リニア"), (.log, "対数")], selection: $app.axis)
-                }
-                Toggle("フォルマント（F1〜F3）を表示", isOn: $app.showFormants)
-                Divider()
-                Text("お手本").font(Theme.round(13, .heavy))
-                Text(app.model == nil ? "未作成" : app.modelLabel).font(Theme.round(12)).foregroundStyle(Theme.muted)
-                HStack {
-                    Button("再生成") { app.regenerateModel() }
-                    Button("音声ファイルを読み込む…") { open = false; importing = true }
-                }
-                Button("API キーの設定（ElevenLabs / Claude）…") { open = false; showSettings = true }
+                .font(Theme.round(12))
+                .padding(18)
             }
-            .font(Theme.round(12))
-            .padding(18)
             .frame(width: 320)
+            .frame(idealHeight: 360, maxHeight: 520)
         }
+    }
+
+    /// メニューを閉じてから次の画面を出す。iPad ではメニューが閉じきる前に出したシートは表示されない
+    private func closeThen(_ action: @escaping () -> Void) {
+        open = false
+        presentAfterDismiss(action)
     }
 
     private func row<C: View>(_ title: String, @ViewBuilder _ control: () -> C) -> some View {

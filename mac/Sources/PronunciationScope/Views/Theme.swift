@@ -136,3 +136,13 @@ extension GraphicsContext {
         fill(Path(r), with: .color(color))
     }
 }
+
+/// ポップオーバーやシートを閉じた直後に、別のシートやファイル選択を出す。
+/// iPad では閉じるアニメーションの途中に出したものが無視されるので、少し待つ
+func presentAfterDismiss(_ action: @escaping () -> Void) {
+    #if os(macOS)
+    DispatchQueue.main.async(execute: action)
+    #else
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: action)
+    #endif
+}
