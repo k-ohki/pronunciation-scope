@@ -1,15 +1,37 @@
 import Foundation
 
-public struct PracticeItem: Identifiable, Sendable {
-    public var id: String { words }
+public struct PracticeItem: Identifiable, Codable, Hashable, Sendable {
+    public let id: String
     public let words: String
     /// 合成音声に読ませる文
     public let say: String
+    /// 空なら表示しない
     public let ipa: String
     public let focus: String
     /// 母音マップでハイライトする母音 (Vowels.reference のキー)
     public let vowels: [String]
+    /// 空なら表示しない
     public let tip: String
+    /// 利用者が追加したフレーズ (削除できる)
+    public let isCustom: Bool
+
+    public init(id: String? = nil, words: String, say: String? = nil, ipa: String = "", focus: String = "",
+                vowels: [String] = [], tip: String = "", isCustom: Bool = false) {
+        self.id = id ?? words
+        self.words = words
+        self.say = say ?? words
+        self.ipa = ipa
+        self.focus = focus
+        self.vowels = vowels
+        self.tip = tip
+        self.isCustom = isCustom
+    }
+
+    /// 利用者のフレーズ。同じ文でも別の項目として扱えるよう ID は毎回振る
+    public static func custom(_ text: String, ipa: String = "", focus: String = "", vowels: [String] = [], tip: String = "") -> PracticeItem {
+        PracticeItem(id: UUID().uuidString, words: text, say: text, ipa: ipa, focus: focus,
+                     vowels: vowels.filter { Vowels.reference[.female]?[$0] != nil }, tip: tip, isCustom: true)
+    }
 }
 
 public enum Content {

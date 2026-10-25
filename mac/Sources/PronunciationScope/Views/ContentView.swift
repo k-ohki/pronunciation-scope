@@ -7,11 +7,12 @@ struct ContentView: View {
     @EnvironmentObject var app: AppModel
     @State private var importing = false
     @State private var showSettings = false
+    @State private var showAddPhrase = false
 
     var body: some View {
         HStack(spacing: 0) {
-            StageList()
-                .frame(width: 220)
+            StageList(showAddPhrase: $showAddPhrase)
+                .frame(width: 230)
             VStack(spacing: 14) {
                 LessonCard()
                 CompareCard(importing: $importing, showSettings: $showSettings)
@@ -38,6 +39,9 @@ struct ContentView: View {
             }
             .environmentObject(app)
         }
+        .sheet(isPresented: $showAddPhrase) {
+            AddPhraseView(showSettings: $showSettings).environmentObject(app)
+        }
     }
 }
 
@@ -45,8 +49,11 @@ struct ContentView: View {
 
 private struct StageList: View {
     @EnvironmentObject var app: AppModel
+    @Binding var showAddPhrase: Bool
 
     var body: some View {
+        let items = app.items
+        let builtin = ScopeCore.Content.items.count
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Image(systemName: "waveform.circle.fill")
@@ -55,11 +62,40 @@ private struct StageList: View {
                 Text("発音スコープ").font(Theme.round(18, .heavy))
             }
             .padding(.horizontal, 8).padding(.bottom, 12)
-            Text("ステージ").font(Theme.round(11, .bold)).foregroundStyle(Theme.muted).padding(.horizontal, 10)
             ScrollView {
-                VStack(spacing: 6) {
-                    ForEach(ScopeCore.Content.items.indices, id: \.self) { i in
-                        row(i)
+                VStack(alignment: .leading, spacing: 6) {
+                    header("ステージ")
+                    ForEach(0..<builtin, id: \.self) { i in
+                        row(i, items[i])
+                    }
+                    HStack {
+                        header("マイフレーズ")
+                        Spacer()
+                        Button { showAddPhrase = true } label: {
+                            Image(systemName: "plus").font(.system(size: 12, weight: .heavy))
+                        }
+                        .buttonStyle(SoftButtonStyle(color: Theme.ink))
+                        .help("フレーズを追加（⌘N）")
+                        .keyboardShortcut("n", modifiers: .command)
+                    }
+                    .padding(.top, 12)
+                    if items.count == builtin {
+                        Button { showAddPhrase = true } label: {
+                            Text("好きなフレーズを入力するか、\nHaiku で自動生成できます")
+                                .font(Theme.round(11)).foregroundStyle(Theme.muted)
+                                .multilineTextAlignment(.leading)
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1.5, dash: [4])))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    ForEach(builtin..<items.count, id: \.self) { i in
+                        row(i, items[i])
+                            .contextMenu {
+                                Button("削除", role: .destructive) { app.deleteCustom(items[i]) }
+                            }
                     }
                 }
                 .padding(.bottom, 12)
@@ -70,20 +106,27 @@ private struct StageList: View {
         .background(Theme.side)
     }
 
-    private func row(_ i: Int) -> some View {
-        let item = ScopeCore.Content.items[i]
+    private func header(_ text: String) -> some View {
+        Text(text).font(Theme.round(11, .bold)).foregroundStyle(Theme.muted).padding(.horizontal, 10)
+    }
+
+    private func row(_ i: Int, _ item: PracticeItem) -> some View {
         let on = i == app.itemIndex
-        let count = app.states[i].attempts.count
+        let count = app.state(of: item).attempts.count
         return Button { app.itemIndex = i } label: {
             HStack(spacing: 10) {
-                Text("\(i + 1)")
+                Group {
+                    if item.isCustom { Image(systemName: "text.bubble.fill").font(.system(size: 12)) } else { Text("\(i + 1)") }
+                }
                     .font(Theme.round(13, .heavy))
                     .foregroundStyle(on ? .white : Theme.muted)
                     .frame(width: 28, height: 28)
                     .background(Circle().fill(on ? Theme.you : Color.white))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.words).font(Theme.round(14, .bold)).lineLimit(1)
-                    Text(item.focus).font(Theme.round(11)).foregroundStyle(Theme.muted).lineLimit(1)
+                    if !item.focus.isEmpty {
+                        Text(item.focus).font(Theme.round(11)).foregroundStyle(Theme.muted).lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 0)
                 if count > 0 {
@@ -116,25 +159,42 @@ private struct LessonCard: View {
                 step("chevron.left", key: .leftArrow) { app.previous() }
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
-                        Text(item.focus)
-                            .font(Theme.round(12, .heavy))
-                            .foregroundStyle(Theme.you)
-                            .padding(.horizontal, 10).padding(.vertical, 4)
-                            .background(Theme.you.opacity(0.12), in: Capsule())
-                        Text("ステージ \(app.itemIndex + 1) / \(app.states.count)")
+                        if !item.focus.isEmpty {
+                            Text(item.focus)
+                                .font(Theme.round(12, .heavy))
+                                .foregroundStyle(Theme.you)
+                                .padding(.horizontal, 10).padding(.vertical, 4)
+                                .background(Theme.you.opacity(0.12), in: Capsule())
+                        }
+                        Text(item.isCustom ? "マイフレーズ" : "ステージ \(app.itemIndex + 1) / \(ScopeCore.Content.items.count)")
                             .font(Theme.round(12, .medium)).foregroundStyle(Theme.muted)
+                        Spacer()
+                        if item.isCustom {
+                            Button { app.deleteCustom(item) } label: { Label("削除", systemImage: "trash") }
+                                .buttonStyle(SoftButtonStyle(color: Theme.muted))
+                        }
                     }
-                    HStack(alignment: .firstTextBaseline, spacing: 14) {
-                        Text(item.words).font(Theme.round(38, .heavy))
-                        Text(item.ipa).font(Theme.round(19, .medium)).foregroundStyle(Theme.muted)
+                    let long = item.words.count > 22
+                    if long {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.words).font(Theme.round(28, .heavy)).lineLimit(2).minimumScaleFactor(0.6)
+                            if !item.ipa.isEmpty { Text(item.ipa).font(Theme.round(16, .medium)).foregroundStyle(Theme.muted).lineLimit(1) }
+                        }
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: 14) {
+                            Text(item.words).font(Theme.round(38, .heavy)).lineLimit(1).minimumScaleFactor(0.6)
+                            Text(item.ipa).font(Theme.round(19, .medium)).foregroundStyle(Theme.muted).lineLimit(1)
+                        }
                     }
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "lightbulb.fill").foregroundStyle(Theme.loop)
-                        Text(item.tip).font(Theme.round(13)).fixedSize(horizontal: false, vertical: true)
+                    if !item.tip.isEmpty {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "lightbulb.fill").foregroundStyle(Theme.loop)
+                            Text(item.tip).font(Theme.round(13)).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 9)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.soft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                    .padding(.horizontal, 12).padding(.vertical, 9)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.soft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 step("chevron.right", key: .rightArrow) { app.next() }
             }
@@ -287,7 +347,7 @@ private struct OptionsButton: View {
                     Button("再生成") { app.regenerateModel() }
                     Button("音声ファイルを読み込む…") { open = false; importing = true }
                 }
-                Button("ElevenLabs の設定…") { open = false; showSettings = true }
+                Button("API キーの設定（ElevenLabs / Claude）…") { open = false; showSettings = true }
             }
             .font(Theme.round(12))
             .padding(18)

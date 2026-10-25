@@ -4,12 +4,18 @@ Web 版と同じ解析（スペクトログラム・フォルマント・ピッ�
 
 - **録音**: AVAudioEngine のタップでオーディオスレッドから直接取り込むので、描画や解析が重くても音が途切れない
 - **お手本**: ElevenLabs Text-to-Speech で生成し、マイクを通さず PCM のまま取り込む（キーがなければ macOS 標準音声を同様に直接取り込む）
-- **API キー**: macOS のキーチェーンに保存
+- **フレーズ生成**: Claude Haiku に練習フレーズを作ってもらう（個数も Haiku が決める）
+- **API キー**: ElevenLabs・Claude とも macOS のキーチェーンに保存
 
 ## 使い方
 
 左のステージから練習する音を選び、**Space** で反復練習を開始します。
 お手本 → 発音（声を検出して録音し、発話が終わると自動で停止）→ 自分の声の再生 を、もう一度 Space を押すまで繰り返します。
+左の「マイフレーズ」の ＋（⌘N）から、好きなフレーズを入力して練習できます。
+Claude の API キーを設定すると、「空港で使う表現」「R と L の区別」のように練習したい内容を書くだけで、
+Haiku（`claude-haiku-5-5`）がフレーズを発音記号・注目点・ヒント付きで生成します。何個作るかも Haiku が決め、その理由を表示します。
+マイフレーズは右クリック、または練習カードの「削除」で消せます。
+
 録音は右の「録音一覧」にステージごとに最大 8 回分保存され、クリックで聞き比べできます。「自分」欄の再生ボタンの隣にも録音ボタンがあります。
 
 | キー | 操作 |
@@ -39,7 +45,7 @@ open build/PronunciationScope.app
 ```
 
 開発中は `swift run` でも起動できます（マイク権限はターミナルに対して求められます）。
-`ELEVENLABS_API_KEY` 環境変数があれば、キーチェーン未設定時の初期値として使います。
+`ELEVENLABS_API_KEY`・`ANTHROPIC_API_KEY` 環境変数があれば、キーチェーン未設定時の初期値として使います。
 
 ## ElevenLabs の設定
 
@@ -55,6 +61,8 @@ Sources/ScopeCore/            Foundation のみ。Linux でもビルド可能
   Take.swift                  録音 1 回分の逐次解析（ピッチ / LPC フォルマント）
   Heatmap.swift               配色とスペクトログラムのラスタライズ
   ElevenLabs.swift            TTS クライアントとディスクキャッシュ
+  ClaudeClient.swift          Haiku による練習フレーズ生成 (JSON スキーマ出力)
+  VoiceDetector.swift         録音の自動開始・停止のための発話検出
   Content.swift / Synth.swift 練習データ・デモ音声
 Sources/PronunciationScope/   SwiftUI アプリ
   AppModel.swift              状態と操作

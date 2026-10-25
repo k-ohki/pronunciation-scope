@@ -1,10 +1,11 @@
 import ScopeCore
 import SwiftUI
 
-/// ElevenLabs の設定 (⌘, またはギアボタン)
+/// ElevenLabs と Claude の設定 (⌘, または「表示とお手本」から)
 struct SettingsView: View {
     @EnvironmentObject var app: AppModel
     @State private var keyDraft = ""
+    @State private var claudeDraft = ""
     @State private var loading = false
 
     var body: some View {
@@ -23,6 +24,23 @@ struct SettingsView: View {
                 Text("ElevenLabs")
             } footer: {
                 Link("API キーの取得 (elevenlabs.io)", destination: URL(string: "https://elevenlabs.io/app/settings/api-keys")!)
+                    .font(.caption)
+            }
+
+            Section {
+                SecureField("API キー", text: $claudeDraft)
+                    .onSubmit(saveClaudeKey)
+                HStack {
+                    Button("保存", action: saveClaudeKey).disabled(claudeDraft == app.anthropicKey)
+                    Button("削除") { claudeDraft = ""; saveClaudeKey() }.disabled(app.anthropicKey.isEmpty)
+                    Spacer()
+                    Text(app.hasAnthropic ? "設定済み（キーチェーンに保存）" : "未設定 — フレーズの自動生成は使えません")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Claude（フレーズの自動生成・\(ClaudeClient.defaultModel)）")
+            } footer: {
+                Link("API キーの取得 (console.anthropic.com)", destination: URL(string: "https://console.anthropic.com/settings/keys")!)
                     .font(.caption)
             }
 
@@ -53,12 +71,17 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 520)
         .padding(.vertical, 8)
-        .onAppear { keyDraft = app.apiKey }
+        .onAppear { keyDraft = app.apiKey; claudeDraft = app.anthropicKey }
     }
 
     private func saveKey() {
         app.apiKey = keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         keyDraft = app.apiKey
+    }
+
+    private func saveClaudeKey() {
+        app.anthropicKey = claudeDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        claudeDraft = app.anthropicKey
     }
 
     private func label(_ v: ElevenLabsClient.Voice) -> String {

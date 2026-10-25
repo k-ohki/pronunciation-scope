@@ -53,8 +53,12 @@ final class AppModel: ObservableObject {
     @Published var slow = false
     @Published var replayYou: Bool { didSet { defaults.set(replayYou, forKey: "replayYou") } }
 
-    @Published private(set) var states = [ItemState](repeating: ItemState(), count: ScopeCore.Content.items.count)
-    @Published private(set) var generating: Set<Int> = []
+    /// 利用者が追加したフレーズ (UserDefaults に保存)
+    @Published private(set) var customItems: [PracticeItem] = [] { didSet { saveCustomItems() } }
+    /// 練習項目ごとの状態 (キーは PracticeItem.id)
+    @Published private(set) var states: [String: ItemState] = [:]
+    @Published private(set) var generating: Set<String> = []
+    @Published private(set) var isGeneratingPhrases = false
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var looping = false
     @Published private(set) var live: Take?
@@ -71,6 +75,8 @@ final class AppModel: ObservableObject {
     @Published var voiceID: String { didSet { defaults.set(voiceID, forKey: "elevenlabs.voiceID"); invalidateModels() } }
     @Published var voiceName: String { didSet { defaults.set(voiceName, forKey: "elevenlabs.voiceName") } }
     @Published var modelID: String { didSet { defaults.set(modelID, forKey: "elevenlabs.modelID"); invalidateModels() } }
+    // Claude (フレーズ生成) の API キー
+    @Published var anthropicKey: String { didSet { Keychain.write(anthropicKey, for: "anthropic") } }
     @Published var voices: [ElevenLabsClient.Voice] = []
 
     private static let hint = "Space で反復練習を開始。お手本 → 発音 → 確認 を自動で繰り返します。"
@@ -81,18 +87,21 @@ final class AppModel: ObservableObject {
     private let player = Player()
     private let speech = SystemSpeech()
     private var detector = VoiceDetector(sampleRate: 48000)
-    private var recordingItem = 0
+    private var recordingItem = ""
     private var playing: (take: Take, start: Date, rate: Double)?
     private var playWaiter: CheckedContinuation<Void, Never>?
     private var recordWaiter: CheckedContinuation<Attempt?, Never>?
     private var playID = 0
     private var loopID = 0
     private var task: Task<Void, Never>?
-    private var modelTasks: [Int: Task<Take?, Never>] = [:]
+    private var modelTasks: [String: Task<Take?, Never>] = [:]
     private var timer: AnyCancellable?
 
-    var item: PracticeItem { ScopeCore.Content.items[itemIndex] }
+    /// 組み込みの練習項目 + 利用者のフレーズ
+    var items: [PracticeItem] { ScopeCore.Content.items + customItems }
+    var item: PracticeItem { items[min(itemIndex, items.count - 1)] }
     var hasElevenLabs: Bool { !apiKey.isEmpty }
+    var hasAnthropic: Bool { !anthropicKey.isEmpty }
 
     init() {
         apiKey = Keychain.read("elevenlabs") ?? ProcessInfo.processInfo.environment["ELEVENLABS_API_KEY"] ?? ""
@@ -100,18 +109,25 @@ final class AppModel: ObservableObject {
         voiceName = UserDefaults.standard.string(forKey: "elevenlabs.voiceName") ?? "Rachel"
         modelID = UserDefaults.standard.string(forKey: "elevenlabs.modelID") ?? ElevenLabsClient.defaultModelID
         replayYou = UserDefaults.standard.object(forKey: "replayYou") as? Bool ?? true
+        anthropicKey = Keychain.read("anthropic") ?? ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"] ?? ""
+        if let data = UserDefaults.standard.data(forKey: "customItems"),
+           let saved = try? JSONDecoder().decode([PracticeItem].self, from: data) {
+            customItems = saved
+        }
         timer = Timer.publish(every: 1.0 / 30, on: .main, in: .common).autoconnect()
             .sink { [weak self] _ in self?.onTick() }
-        Task { await prepareModel(0) }
+        let first = item
+        Task { await prepareModel(first) }
     }
 
     // MARK: - 表示用
 
-    var current: ItemState { states[itemIndex] }
+    var current: ItemState { state(of: item) }
+    func state(of item: PracticeItem) -> ItemState { states[item.id] ?? ItemState() }
     var model: Take? { current.model }
     var modelLabel: String { current.modelLabel }
     var attempts: [Attempt] { current.attempts }
-    var isPreparingModel: Bool { generating.contains(itemIndex) }
+    var isPreparingModel: Bool { generating.contains(item.id) }
     var isRecording: Bool { live != nil }
 
     /// 「あなた」欄に出している録音
@@ -165,24 +181,76 @@ final class AppModel: ObservableObject {
 
     // MARK: - 練習項目
 
-    func previous() { itemIndex = (itemIndex + states.count - 1) % states.count }
-    func next() { itemIndex = (itemIndex + 1) % states.count }
+    func previous() { itemIndex = (itemIndex + items.count - 1) % items.count }
+    func next() { itemIndex = (itemIndex + 1) % items.count }
 
     private func itemChanged() {
         stopAll()
         setMessage(Self.hint)
-        let i = itemIndex
-        Task { await prepareModel(i) }
+        let it = item
+        Task { await prepareModel(it) }
     }
 
     func select(_ a: Attempt) {
-        states[itemIndex].selected = a.number
+        states[item.id, default: ItemState()].selected = a.number
     }
 
     func clearAttempts() {
         stopAll()
-        states[itemIndex].attempts = []
-        states[itemIndex].selected = nil
+        states[item.id, default: ItemState()].attempts = []
+        states[item.id, default: ItemState()].selected = nil
+    }
+
+    // MARK: - 利用者のフレーズ
+
+    /// 入力したフレーズを追加して、その項目に移る
+    func addPhrase(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        addItems([.custom(t)])
+    }
+
+    private func addItems(_ new: [PracticeItem]) {
+        guard !new.isEmpty else { return }
+        customItems += new
+        itemIndex = ScopeCore.Content.items.count + customItems.count - new.count
+    }
+
+    func deleteCustom(_ target: PracticeItem) {
+        guard let k = customItems.firstIndex(where: { $0.id == target.id }) else { return }
+        let wasCurrent = target.id == item.id
+        if wasCurrent { stopAll() }
+        let currentID = item.id
+        customItems.remove(at: k)
+        states[target.id] = nil
+        if wasCurrent {
+            let next = min(itemIndex, items.count - 1)
+            if next == itemIndex { itemChanged() } else { itemIndex = next }
+        } else if let i = items.firstIndex(where: { $0.id == currentID }) {
+            itemIndex = i
+        }
+    }
+
+    private func saveCustomItems() {
+        if let data = try? JSONEncoder().encode(customItems) { defaults.set(data, forKey: "customItems") }
+    }
+
+    /// Haiku に練習フレーズを作ってもらう。個数も Haiku が決める。追加した件数と理由を返す
+    func generatePhrases(request: String) async -> (count: Int, reason: String)? {
+        let theme = request.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !theme.isEmpty, !isGeneratingPhrases else { return nil }
+        isGeneratingPhrases = true
+        defer { isGeneratingPhrases = false }
+        do {
+            let result = try await ClaudeClient(apiKey: anthropicKey).generatePhrases(request: theme)
+            let new = result.phrases.map { $0.practiceItem() }
+            addItems(new)
+            setMessage("Haiku が \(new.count) 個のフレーズを追加しました。")
+            return (new.count, result.countReason)
+        } catch {
+            setMessage(error.localizedDescription, error: true)
+            return nil
+        }
     }
 
     // MARK: - 操作
@@ -200,10 +268,10 @@ final class AppModel: ObservableObject {
     /// お手本を 1 回聞く
     func listenModel() {
         stopAll()
-        let i = itemIndex
+        let it = item
         task = Task {
-            if states[i].model == nil { phase = .preparing }
-            guard let m = await prepareModel(i), !Task.isCancelled else { return }
+            if state(of: it).model == nil { phase = .preparing }
+            guard let m = await prepareModel(it), !Task.isCancelled else { return }
             await playAndWait(m, as: .playingModel, rate: modelRate)
         }
     }
@@ -261,9 +329,9 @@ final class AppModel: ObservableObject {
     private func runLoop() async {
         var misses = 0
         while !Task.isCancelled {
-            let i = itemIndex
-            if states[i].model == nil { phase = .preparing }
-            guard let m = await prepareModel(i), !Task.isCancelled else { break }
+            let it = item
+            if state(of: it).model == nil { phase = .preparing }
+            guard let m = await prepareModel(it), !Task.isCancelled else { break }
             await playAndWait(m, as: .playingModel, rate: modelRate)
             if Task.isCancelled { break }
             cue(.ready)
@@ -316,7 +384,7 @@ final class AppModel: ObservableObject {
         }
         live = Take(sampleRate: sr)
         detector = VoiceDetector(sampleRate: sr)
-        recordingItem = itemIndex
+        recordingItem = item.id
         phase = .listening
         return await withCheckedContinuation { recordWaiter = $0 }
     }
@@ -337,7 +405,7 @@ final class AppModel: ObservableObject {
             let t = trimAndAnalyze(raw)
             let voiced = t.frames.map(\.f0).filter { $0 > 0 }
             let mean = voiced.isEmpty ? 0 : voiced.reduce(0, +) / Double(voiced.count)
-            var s = states[recordingItem]
+            var s = states[recordingItem] ?? ItemState()
             s.counter += 1
             let a = Attempt(number: s.counter, take: t, meanF0: mean)
             s.attempts.insert(a, at: 0)
@@ -391,44 +459,45 @@ final class AppModel: ObservableObject {
 
     /// その項目のお手本を用意する (ElevenLabs、なければ macOS 標準音声)。マイクは通さない
     @discardableResult
-    func prepareModel(_ index: Int) async -> Take? {
-        if let m = states[index].model { return m }
-        if let pending = modelTasks[index] { return await pending.value }
-        let text = ScopeCore.Content.items[index].say
+    func prepareModel(_ target: PracticeItem) async -> Take? {
+        let id = target.id
+        if let m = states[id]?.model { return m }
+        if let pending = modelTasks[id] { return await pending.value }
+        let text = target.say
         let useElevenLabs = hasElevenLabs
         let job = Task<Take?, Never> { [weak self] in
             guard let self else { return nil }
             do {
                 let (samples, sr, label) = useElevenLabs ? try await self.elevenLabsSamples(text) : try await self.systemSamples(text)
                 let t = analyzeTrimmed(samples, sampleRate: sr)
-                self.states[index].model = t
-                self.states[index].modelLabel = label
-                self.states[index].modelFromFile = false
+                self.states[id, default: ItemState()].model = t
+                self.states[id, default: ItemState()].modelLabel = label
+                self.states[id, default: ItemState()].modelFromFile = false
                 return t
             } catch {
                 self.setMessage(error.localizedDescription, error: true)
                 return nil
             }
         }
-        modelTasks[index] = job
-        generating.insert(index)
+        modelTasks[id] = job
+        generating.insert(id)
         let t = await job.value
-        modelTasks[index] = nil
-        generating.remove(index)
+        modelTasks[id] = nil
+        generating.remove(id)
         return t
     }
 
     /// 今の項目のお手本を作り直す
     func regenerateModel() {
         stopAll()
-        let i = itemIndex
-        states[i].model = nil
-        Task { await prepareModel(i) }
+        let it = item
+        states[it.id]?.model = nil
+        Task { await prepareModel(it) }
     }
 
     /// 声やキーが変わったら、合成したお手本を捨てる (ファイルのお手本は残す)
     private func invalidateModels() {
-        for i in states.indices where !states[i].modelFromFile { states[i].model = nil }
+        for id in states.keys where states[id]?.modelFromFile == false { states[id]?.model = nil }
     }
 
     private func elevenLabsSamples(_ text: String) async throws -> ([Float], Double, String) {
@@ -478,9 +547,9 @@ final class AppModel: ObservableObject {
                 }
             }
             let t = analyzeTrimmed(mono, sampleRate: fmt.sampleRate)
-            states[itemIndex].model = t
-            states[itemIndex].modelLabel = url.lastPathComponent
-            states[itemIndex].modelFromFile = true
+            states[item.id, default: ItemState()].model = t
+            states[item.id, default: ItemState()].modelLabel = url.lastPathComponent
+            states[item.id, default: ItemState()].modelFromFile = true
             setMessage(String(format: "%@ をお手本にしました（%.2f 秒%@）", url.lastPathComponent, t.duration, total > n ? "・先頭 8 秒のみ" : ""))
         } catch {
             setMessage("このファイルは読み込めませんでした。WAV / MP3 / M4A などの音声ファイルを選んでください。", error: true)
