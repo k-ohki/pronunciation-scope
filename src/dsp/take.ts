@@ -84,10 +84,11 @@ export class Take {
     return n < chunk.length;
   }
 
-  /** 解析できるところまでフレームを進める */
-  process(final = false): void {
+  /** 解析できるところまでフレームを進める (budgetMs で 1 回あたりの処理時間を制限) */
+  process(final = false, budgetMs = Infinity): void {
     const need = Math.max(this.Ln >> 1, (this.maxLag + this.Wp) * this.d);
-    while (this.frames.length < this.cap) {
+    const deadline = performance.now() + budgetMs;
+    while (this.frames.length < this.cap && performance.now() < deadline) {
       const c = this.frames.length * this.hop;
       if (final ? c >= this.len : c + need > this.len) break;
       this.frames.push(this.frame(c));

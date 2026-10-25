@@ -25,7 +25,7 @@ export interface AppState {
   liveSlot: Slot | null;
   ctx: AudioContext | null;
   stream: MediaStream | null;
-  node: ScriptProcessorNode | null;
+  node: AudioNode | null;
   src: MediaStreamAudioSourceNode | null;
   play: PlayState | null;
   ttsCapture: boolean;

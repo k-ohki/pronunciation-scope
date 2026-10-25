@@ -5,7 +5,39 @@ import { state, invalidate, type Slot } from "../state";
 import { ensureCtx } from "./context";
 import { stopPlay } from "./player";
 
-// NOTE: ScriptProcessorNode は非推奨。将来は AudioWorklet に置き換える (docs/architecture.md 参照)
+/** メインスレッドが忙しくても音が欠けないよう、取り込みは AudioWorklet 側で行う */
+const WORKLET_SRC = `
+class Cap extends AudioWorkletProcessor {
+  constructor() { super(); this.b = new Float32Array(2048); this.n = 0; }
+  process(inputs) {
+    const c = inputs[0][0];
+    if (c) for (let k = 0; k < c.length; k++) {
+      this.b[this.n++] = c[k];
+      if (this.n === 2048) { this.port.postMessage(this.b, [this.b.buffer]); this.b = new Float32Array(2048); this.n = 0; }
+    }
+    return true;
+  }
+}
+registerProcessor("cap", Cap);`;
+
+const loaded = new WeakSet<AudioContext>();
+async function createCaptureNode(ctx: AudioContext, onChunk: (c: Float32Array) => void): Promise<AudioNode> {
+  if (ctx.audioWorklet) {
+    try {
+      if (!loaded.has(ctx)) {
+        const url = URL.createObjectURL(new Blob([WORKLET_SRC], { type: "text/javascript" }));
+        await ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url); loaded.add(ctx);
+      }
+      const node = new AudioWorkletNode(ctx, "cap", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit" });
+      node.port.onmessage = e => onChunk(e.data as Float32Array);
+      return node;
+    } catch { /* ScriptProcessor にフォールバック */ }
+  }
+  const node = ctx.createScriptProcessor(2048, 1, 1);
+  node.onaudioprocess = e => onChunk(new Float32Array(e.inputBuffer.getChannelData(0)));
+  return node;
+}
+
 export async function startRec(slot: Slot, onStarted?: () => void): Promise<void> {
   if (state.live) return;
   stopPlay();
@@ -17,9 +49,10 @@ export async function startRec(slot: Slot, onStarted?: () => void): Promise<void
     catch { setStatus("マイクを使えませんでした（許可されていないか、この環境では使えません）。音声ファイルを読み込んでください。", true); return; }
   }
   state.stream = stream; state.src = ctx.createMediaStreamSource(stream);
-  state.node = ctx.createScriptProcessor(2048, 1, 1); const mute = ctx.createGain(); mute.gain.value = 0;
-  state.live = new Take(ctx.sampleRate); state.liveSlot = slot; state.sel = slot;
-  state.node.onaudioprocess = e => { if (state.live && state.live.push(e.inputBuffer.getChannelData(0))) stopRec(); };
+  const live = new Take(ctx.sampleRate);
+  const node = await createCaptureNode(ctx, c => { if (state.live === live && live.push(c)) stopRec(); });
+  const mute = ctx.createGain(); mute.gain.value = 0;
+  state.node = node; state.live = live; state.liveSlot = slot; state.sel = slot;
   state.src.connect(state.node); state.node.connect(mute); mute.connect(ctx.destination);
   emit("recording");
   setStatus(slot === "you" ? "録音中… 発音したらもう一度押して停止（最長 8 秒）" : "お手本を録音中…");
@@ -31,7 +64,7 @@ export function stopRec(): void {
   if (!state.live) return;
   const raw = state.live, slot = state.liveSlot!;
   state.live = null; state.liveSlot = null;
-  try { state.node?.disconnect(); state.src?.disconnect(); } catch { /* 既に切断済み */ }
+  try { if (state.node instanceof AudioWorkletNode) state.node.port.onmessage = null; state.node?.disconnect(); state.src?.disconnect(); } catch { /* 既に切断済み */ }
   state.stream?.getTracks().forEach(t => t.stop()); state.node = state.src = state.stream = null;
   emit("recording");
   raw.finish();
