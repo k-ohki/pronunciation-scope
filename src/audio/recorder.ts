@@ -38,16 +38,42 @@ async function createCaptureNode(ctx: AudioContext, onChunk: (c: Float32Array) =
   return node;
 }
 
-export async function startRec(slot: Slot, onStarted?: () => void): Promise<void> {
+/** 停止後もしばらくマイクを開いたままにして、次の録音をすぐ始められるようにする */
+const KEEP_MIC_MS = 30_000;
+let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+
+function releaseMic(): void {
+  clearTimeout(releaseTimer); releaseTimer = undefined;
   if (state.live) return;
+  state.stream?.getTracks().forEach(t => t.stop()); state.stream = null;
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) releaseMic(); });
+
+async function getMic(): Promise<MediaStream | null> {
+  clearTimeout(releaseTimer); releaseTimer = undefined;
+  if (state.stream && state.stream.getAudioTracks().some(t => t.readyState === "live")) return state.stream;
+  try { return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
+  catch {
+    try { return await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch { return null; }
+  }
+}
+
+let starting = false;
+
+export async function startRec(slot: Slot, onStarted?: () => void): Promise<void> {
+  if (state.live || starting) return;
+  starting = true;
+  try { await begin(slot, onStarted); } finally { starting = false; }
+}
+
+async function begin(slot: Slot, onStarted?: () => void): Promise<void> {
   stopPlay();
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { setStatus("このブラウザではマイクが使えません。音声ファイルを読み込んでください。", true); return; }
-  const ctx = ensureCtx(); let stream: MediaStream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
-  catch {
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-    catch { setStatus("マイクを使えませんでした（許可されていないか、この環境では使えません）。音声ファイルを読み込んでください。", true); return; }
-  }
+  const ctx = ensureCtx();
+  const stream = await getMic();
+  if (!stream) { setStatus("マイクを使えませんでした（許可されていないか、この環境では使えません）。音声ファイルを読み込んでください。", true); return; }
+  if (state.live) return;
   state.stream = stream; state.src = ctx.createMediaStreamSource(stream);
   const live = new Take(ctx.sampleRate);
   const node = await createCaptureNode(ctx, c => { if (state.live === live && live.push(c)) stopRec(); });
@@ -65,7 +91,8 @@ export function stopRec(): void {
   const raw = state.live, slot = state.liveSlot!;
   state.live = null; state.liveSlot = null;
   try { if (state.node instanceof AudioWorkletNode) state.node.port.onmessage = null; state.node?.disconnect(); state.src?.disconnect(); } catch { /* 既に切断済み */ }
-  state.stream?.getTracks().forEach(t => t.stop()); state.node = state.src = state.stream = null;
+  state.node = state.src = null;
+  releaseTimer = setTimeout(releaseMic, KEEP_MIC_MS);
   emit("recording");
   raw.finish();
   if (raw.maxRms < 0.004) { setStatus("音がほとんど入っていません。マイクに近づいてもう一度。", true); invalidate(); emit("takes"); return; }
