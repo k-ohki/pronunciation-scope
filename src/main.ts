@@ -1,23 +1,23 @@
 import "./styles/main.css";
-import { synthDemo } from "./dsp/synth";
-import { emit, setStatus } from "./events";
-import { readColors } from "./render/canvas";
-import { startRenderLoop } from "./render";
-import { state } from "./state";
-import { initOptions } from "./ui/options";
-import { initPractice } from "./ui/practice";
-import { initRecording } from "./ui/recording";
-import { initStatus } from "./ui/status";
-import { initTakes } from "./ui/takes";
+import { findContrast } from "./content/contrasts";
+import { renderHome } from "./ui/home";
+import { renderLesson, type Tab } from "./ui/lesson";
 
-readColors();
-initStatus();
-initPractice();
-initOptions();
-initRecording();
-initTakes();
+const root = document.getElementById("app")!;
+const TABS: Tab[] = ["tips", "listen", "speak", "sentences"];
 
-state.model = synthDemo();
-emit("takes");
-setStatus("例として合成音声（i→ɑ→u の母音変化）を表示中。録音ボタンで自分の声を記録できます。");
-startRenderLoop();
+function route(): void {
+  speechSynthesis?.cancel();
+  const m = location.hash.match(/^#\/c\/([\w-]+)(?:\/(\w+))?/);
+  const c = m ? findContrast(m[1]) : undefined;
+  if (c) {
+    const tab = (TABS as string[]).includes(m![2] ?? "") ? (m![2] as Tab) : "tips";
+    renderLesson(root, c, tab);
+  } else {
+    renderHome(root);
+  }
+  window.scrollTo(0, 0);
+}
+
+window.addEventListener("hashchange", route);
+route();
