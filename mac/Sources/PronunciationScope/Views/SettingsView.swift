@@ -64,7 +64,7 @@ struct SettingsView: View {
                     .disabled(!app.hasElevenLabs || loading)
                 }
                 TextField("モデル ID", text: $app.modelID)
-                Text("生成した音声は ~/Library/Caches/PronunciationScope に保存され、同じ文・声・モデルでは再利用されます。")
+                Text("生成した音声は ~/Library/Application Support/PronunciationScope に保存され、同じ文・声・モデルでは再利用されます（OS に自動で消されません）。")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

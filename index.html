@@ -5,13 +5,13 @@
 <link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>発音スコープ</title>
-<meta name="description" content="お手本と自分の声を、スペクトログラム・フォルマント・音の高さでリアルタイムに比べる英語の発音練習。音声は端末の外に出ません。">
+<meta name="description" content="お手本と自分の声を、スペクトログラム・フォルマント・音の高さでリアルタイムに比べる英語の発音練習。録音した声は端末の外に出ません。">
 </head>
 <body>
 <div class="wrap">
   <header>
     <h1>発音スコープ</h1>
-    <p>お手本と自分の声を、スペクトログラム・フォルマント・音の高さでリアルタイムに比べる。音声は端末の外に出ません。</p>
+    <p>お手本と自分の声を、スペクトログラム・フォルマント・音の高さでリアルタイムに比べる。録音した声は端末の外に出ません。</p>
   </header>
 
   <nav class="chips" id="chips" aria-label="練習する音"></nav>
@@ -75,6 +75,7 @@
           <canvas id="miniModel" aria-label="お手本の録音"></canvas>
           <div class="row">
             <button type="button" id="playModel">▶ 再生</button>
+            <button type="button" id="elBtn" title="ElevenLabs でこの項目のお手本を作る（保存済みなら API は使いません）">ElevenLabs</button>
             <button type="button" id="recModel">● 録音</button>
             <label class="btn" for="fileModel">ファイル<input type="file" id="fileModel" accept="audio/*"></label>
           </div>
@@ -103,6 +104,20 @@
         <canvas id="vowel" aria-label="母音マップ"></canvas>
         <p class="note">水色の線＝お手本、橙＝あなた、白い輪＝いま出している音。左ほど舌が前（F2 高い）、下ほど口が大きく開く（F1 高い）。丸は米国英語話者の平均値（Hillenbrand ほか 1995）。</p>
       </section>
+      <section class="card el-card">
+        <details id="elDetails">
+          <summary><h2>ElevenLabs（お手本の音声）</h2><span class="meta" id="elState"></span></summary>
+          <div class="el-form">
+            <label>API キー<input type="password" id="elKey" autocomplete="off" spellcheck="false" placeholder="sk_…"></label>
+            <div class="el-row">
+              <label>声<select id="elVoice"></select></label>
+              <button type="button" id="elVoices">声の一覧を取得</button>
+            </div>
+            <label>モデル<select id="elModel"></select></label>
+            <p class="note">設定すると、お手本の無い項目は ElevenLabs で自動的に作ります。作った音声はこの端末に保存し、同じ文・声・モデルでは API を呼びません（クレジットを使うのは初回だけ）。ElevenLabs に送るのは読み上げる英文と API キーだけで、録音したあなたの声は送りません。API キーはこのブラウザにだけ保存されます。</p>
+          </div>
+        </details>
+      </section>
       <section class="card howto-card">
         <h2>使い方</h2>
         <ol class="howto">
@@ -111,7 +126,7 @@
           <li>話している間、上段のお手本に「いまここ」の線が進み、下段にはお手本のフォルマントが太い帯で重なります。点が帯に乗れば合っています</li>
           <li>下の色の帯が赤いところがずれの大きい部分。点数の推移を見ながら繰り返しましょう</li>
         </ol>
-        <p class="note">点数は目安です。声道の長さ（男女差）と声の高さの違いは補正しています。録音・解析・保存はすべてこのブラウザの中だけで行い、音声をどこにも送りません。合成音声も端末内の声だけを使います。</p>
+        <p class="note">点数は目安です。声道の長さ（男女差）と声の高さの違いは補正しています。録音・解析・保存はすべてこのブラウザの中だけで行い、録音した声をどこにも送りません。外部と通信するのは ElevenLabs を設定したときのお手本の生成だけです（送るのは英文のみ）。</p>
       </section>
     </div>
   </div>

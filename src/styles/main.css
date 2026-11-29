@@ -113,7 +113,8 @@ kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-r
   .opts{order:4}
   .strips{order:5}
   .vowel-card{order:6}
-  .howto-card{order:7}
+  .el-card{order:7}
+  .howto-card{order:8}
   #vowel{max-width:520px;margin:0 auto}
 }
 @media (min-width:561px) and (max-width:900px){
@@ -122,3 +123,15 @@ kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-r
   .score-card > #hist{grid-column:2;grid-row:1 / span 5;height:100%;min-height:150px}
   .score-card > .hist-foot{grid-column:2}
 }
+
+/* ElevenLabs 設定 */
+.el-card summary{display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;list-style:none}
+.el-card summary::-webkit-details-marker{display:none}
+.el-card summary h2::before{content:"▸ ";color:var(--muted)}
+.el-card details[open] summary h2::before{content:"▾ "}
+.el-card .meta{font-size:12px;color:var(--muted)}
+.el-card .meta.on{color:var(--model)}
+.el-form{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.el-form label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);flex:1;min-width:0}
+.el-form input,.el-form select{font:inherit;font-size:13px;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-width:0}
+.el-row{display:flex;gap:8px;align-items:flex-end}

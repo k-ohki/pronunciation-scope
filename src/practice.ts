@@ -10,15 +10,16 @@ import { finalFeats, isVoice, noiseOf, onsetIndex, SPEECH_DB, takeFeats } from "
 import { scoreTakes } from "./score/score";
 import { invalidate, state, type Slot } from "./state";
 import { addAttempt } from "./store/history";
-import { loadModel, saveModel } from "./store/models";
+import { loadModel, saveModel, type ModelSource } from "./store/models";
+import { ElevenLabsError, loadSettings, saveSettings, SAMPLE_RATE, synthesize, type Settings } from "./audio/elevenlabs";
 
 const item = () => ITEMS[state.item];
 
 /** お手本を差し替える。persist なら端末内に保存して次回も使う */
-export function setModel(t: Take, label: string, persist = true): void {
-  state.model = t; state.modelLabel = label;
+export function setModel(t: Take, label: string, persist = true, source: ModelSource | null = null): void {
+  state.model = t; state.modelLabel = label; state.modelSource = source;
   finalFeats(t);
-  if (persist) void saveModel(item().id, { sr: t.sr, x: t.x.slice(0, t.len), label });
+  if (persist) void saveModel(item().id, { sr: t.sr, x: t.x.slice(0, t.len), label, source: source ?? undefined });
   if (state.you) scoreNow(false); else { state.result = null; emit("score"); }
   emit("takes"); invalidate();
 }
@@ -97,17 +98,57 @@ let loading = 0;
 /** 練習項目を切り替え、保存してあるお手本を読み込む */
 export async function selectItem(i: number): Promise<void> {
   if (state.live) stopRec();
-  state.item = i; state.you = null; state.model = null; state.result = null; state.modelLabel = ""; state.sel = "model";
+  state.item = i; state.you = null; state.model = null; state.result = null; state.modelLabel = ""; state.modelSource = null; state.sel = "model";
   emit("takes"); emit("score"); invalidate();
   const my = ++loading;
   const m = await loadModel(ITEMS[i].id);
   if (my !== loading) return;
-  if (m) {
+  const s = settings;
+  // ElevenLabs のお手本で、今の声・モデルと違うものは作り直す (キャッシュにあれば API は呼ばない)
+  const stale = !!m?.source && !!s.apiKey && (m.source.voiceId !== s.voiceId || m.source.modelId !== s.modelId);
+  if (m && !stale) {
     const raw = analyze(m.x, m.sr), t = raw.maxRms > 0.002 ? trimAndAnalyze(raw) : raw;
-    setModel(t, m.label, false);
+    setModel(t, m.label, false, m.source ?? null);
     setStatus(`保存してあるお手本（${m.label}）を読み込みました。Enter で聞いてまねる、Space で録音。`);
+  } else if (s.apiKey) {
+    await generateModel();
   } else {
-    setStatus("この音のお手本がまだありません。「合成音声をお手本に録る」か、ネイティブ音声のファイルを「お手本」に入れてください。");
+    setStatus("この音のお手本がまだありません。ElevenLabs を設定するか、「合成音声をお手本に録る」・ネイティブ音声のファイルで用意してください。");
+  }
+}
+
+/* ───── ElevenLabs ───── */
+
+export let settings: Settings = loadSettings();
+
+/** 設定を変える。声・モデルが変わり、今のお手本が ElevenLabs 製なら作り直す */
+export function updateSettings(next: Partial<Settings>): void {
+  const before = settings;
+  settings = { ...settings, ...next };
+  saveSettings(settings);
+  const changed = before.voiceId !== settings.voiceId || before.modelId !== settings.modelId;
+  if (changed && settings.apiKey && (state.modelSource || !state.model)) void generateModel();
+  emit("takes");
+}
+
+/** 今の項目のお手本を ElevenLabs で用意する。端末内のキャッシュにあれば API は呼ばない */
+export async function generateModel(): Promise<void> {
+  if (state.generating) return;
+  const it = item(), s = settings;
+  state.generating = true; emit("takes");
+  setStatus(`ElevenLabs のお手本を用意しています…（${s.voiceName}）`);
+  try {
+    const { x, fromCache } = await synthesize(it.say, s);
+    if (item() !== it) return;
+    const raw = analyze(x, SAMPLE_RATE), t = raw.maxRms > 0.002 ? trimAndAnalyze(raw) : raw;
+    setModel(t, `ElevenLabs · ${s.voiceName}`, true, { kind: "elevenlabs", voiceId: s.voiceId, modelId: s.modelId });
+    setStatus(fromCache
+      ? `ElevenLabs のお手本を端末内の保存分から読み込みました（API は使っていません）。Enter で聞いてまねる。`
+      : `ElevenLabs でお手本を作りました（${s.voiceName}）。端末内に保存したので、次からは API を使いません。`);
+  } catch (e) {
+    setStatus(e instanceof ElevenLabsError ? e.message : "ElevenLabs のお手本を作れませんでした。", true);
+  } finally {
+    state.generating = false; emit("takes");
   }
 }
 
