@@ -4,7 +4,7 @@ name: PronunciationScope
 options:
   bundleIdPrefix: io.github.k-ohki
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "26.6"
   developmentLanguage: ja
 packages:
   ScopeCore:
@@ -28,7 +28,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "2"
         SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Automatic
-        DEVELOPMENT_TEAM: ""
+        DEVELOPMENT_TEAM: C9B45U5S6G
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: 発音スコープ
         INFOPLIST_KEY_NSMicrophoneUsageDescription: 発音を録音して、スペクトログラムやフォルマントを表示するためにマイクを使います。

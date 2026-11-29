@@ -3,7 +3,7 @@
 Mac 版（[mac/](../mac/README.md)）と同じ SwiftUI のコードを、iPad 向けにビルドするための Xcode プロジェクトです。
 アプリのソースは `../mac/Sources/PronunciationScope` を共有し、信号処理は Swift Package の `ScopeCore` を使います。
 
-## ビルド（Xcode 15 以降・iPadOS 16 以降）
+## ビルド（Xcode 26 以降・iPadOS 26.6 以降）
 
 1. `ios/PronunciationScope.xcodeproj` を Xcode で開く
 2. ターゲット **PronunciationScope** → **Signing & Capabilities** で **Team** に自分の Apple ID のチームを選ぶ
