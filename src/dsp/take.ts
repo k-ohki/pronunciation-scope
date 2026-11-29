@@ -1,6 +1,8 @@
 import { ROW_HZ, R, MAX_SEC, HOP_SEC } from "./constants";
 import { getFFT, hann, hamm, type FFT } from "./fft";
 
+const LPC_ORDER = 12;
+
 /** 1 列分のスペクトル (dB)。mx は最大値 */
 export type Spec = Float32Array & { mx: number };
 
@@ -46,6 +48,13 @@ export class Take {
   private maxLag: number;
   private Lf: number;
   private wf: Float32Array;
+  /** ピッチ用の作業領域 */
+  private seg: Float64Array;
+  private nc: Float64Array;
+  /** フォルマント包絡を評価する周波数と cos/sin 表 (毎フレームの三角関数を省く) */
+  private envF: Float64Array;
+  private envCos: Float64Array;
+  private envSin: Float64Array;
   frames: Frame[] = [];
   refW = -200;
   refN = -200;
@@ -66,10 +75,30 @@ export class Take {
     this.re = new Float64Array(this.N); this.im = new Float64Array(this.N);
     this.Wp = Math.round(this.srd * 0.035); this.minLag = Math.floor(this.srd / 450); this.maxLag = Math.ceil(this.srd / 70);
     this.Lf = Math.round(this.srd * 0.025); this.wf = hamm(this.Lf);
+    this.seg = new Float64Array(this.Wp + this.maxLag + 2); this.nc = new Float64Array(this.maxLag + 2);
+    const top = Math.min(5000, this.srd / 2 - 150), nf = Math.floor((top - 100) / 15) + 1, P = LPC_ORDER + 1;
+    this.envF = new Float64Array(nf); this.envCos = new Float64Array(nf * P); this.envSin = new Float64Array(nf * P);
+    for (let i = 0; i < nf; i++) {
+      const f = 100 + i * 15, w = 2 * Math.PI * f / this.srd; this.envF[i] = f;
+      for (let k = 0; k < P; k++) { this.envCos[i * P + k] = Math.cos(w * k); this.envSin[i * P + k] = Math.sin(w * k); }
+    }
   }
 
   get dur(): number { return this.len / this.sr; }
   get hopSamples(): number { return this.hop; }
+
+  /** 解析済みフレーム [a, b) とその区間の音だけを持つ Take を作る (再解析しないので速い) */
+  slice(a: number, b: number): Take {
+    a = Math.max(0, a); b = Math.min(this.frames.length, b);
+    const s0 = Math.min(this.len, a * this.hop), s1 = Math.max(s0, Math.min(this.len, b * this.hop));
+    const t = new Take(this.sr, (s1 - s0 + 1) / this.sr);
+    t.x.set(this.x.subarray(s0, s1)); t.len = s1 - s0;
+    t.frames = this.frames.slice(a, b);
+    for (const f of t.frames) {
+      if (f.w.mx > t.refW) t.refW = f.w.mx; if (f.n.mx > t.refN) t.refN = f.n.mx; if (f.rms > t.maxRms) t.maxRms = f.rms;
+    }
+    t.done = true; return t;
+  }
 
   /** サンプルを追加する。バッファが満杯になったら true */
   push(chunk: Float32Array): boolean {
@@ -104,32 +133,42 @@ export class Take {
     this.process(true); this.done = true; this.cleanup(); return this;
   }
 
-  private spec(c: number, L: number, win: Float32Array): Spec {
-    const { re, im, x, N } = this; re.fill(0); im.fill(0);
-    const st = c - (L >> 1);
-    for (let k = 0; k < L; k++) { const i = st + k; re[k] = (i > 0 && i < this.len) ? (x[i] - 0.95 * x[i - 1]) * win[k] : 0; }
+  /** 実信号 2 本 (広帯域・狭帯域窓) を 1 回の複素 FFT でまとめて変換する */
+  private specs(c: number): [Spec, Spec] {
+    const { re, im, x, N, Lw, Ln, ww, wn } = this; re.fill(0); im.fill(0);
+    const sw = c - (Lw >> 1), sn = c - (Ln >> 1);
+    for (let k = 0; k < Lw; k++) { const i = sw + k; re[k] = (i > 0 && i < this.len) ? (x[i] - 0.95 * x[i - 1]) * ww[k] : 0; }
+    for (let k = 0; k < Ln; k++) { const i = sn + k; im[k] = (i > 0 && i < this.len) ? (x[i] - 0.95 * x[i - 1]) * wn[k] : 0; }
     this.fft(re, im);
-    const out = new Float32Array(R) as Spec, bin = this.sr / N;
-    let mx = -200;
+    const w = new Float32Array(R) as Spec, n = new Float32Array(R) as Spec, bin = this.sr / N, M = N - 1;
+    let mw = -200, mn = -200;
     for (let r = 0; r < R; r++) {
       const b0 = Math.floor(r * ROW_HZ / bin), b1 = Math.max(b0, Math.floor((r + 1) * ROW_HZ / bin));
-      let p = 0; for (let b = b0; b <= b1 && b < N / 2; b++) { const q = re[b] * re[b] + im[b] * im[b]; if (q > p) p = q; }
-      const v = 10 * Math.log10(p + 1e-14); out[r] = v; if (v > mx) mx = v;
+      let pw = 0, pn = 0;
+      for (let b = b0; b <= b1 && b < N / 2; b++) {
+        const j = (N - b) & M, ar = re[b] + re[j], ai = im[b] - im[j], br = im[b] + im[j], bi = re[b] - re[j];
+        const qa = 0.25 * (ar * ar + ai * ai), qb = 0.25 * (br * br + bi * bi);
+        if (qa > pw) pw = qa; if (qb > pn) pn = qb;
+      }
+      const vw = 10 * Math.log10(pw + 1e-14), vn = 10 * Math.log10(pn + 1e-14);
+      w[r] = vw; n[r] = vn; if (vw > mw) mw = vw; if (vn > mn) mn = vn;
     }
-    out.mx = mx; return out;
+    w.mx = mw; n.mx = mn; return [w, n];
   }
 
   private xdAt(i: number): number { return (i >= 0 && i < this.lend) ? this.xd[i] : 0; }
 
   private pitch(cd: number): number {
-    const { Wp, minLag, maxLag } = this, st = cd - (Wp >> 1);
-    let e0 = 0; for (let k = 0; k < Wp; k++) { const v = this.xdAt(st + k); e0 += v * v; }
+    const { Wp, minLag, maxLag, seg, nc } = this, st = cd - (Wp >> 1), S = Wp + maxLag + 2;
+    for (let k = 0; k < S; k++) seg[k] = this.xdAt(st + k);
+    let e0 = 0; for (let k = 0; k < Wp; k++) e0 += seg[k] * seg[k];
     if (e0 < 1e-7) return 0;
-    const nc = new Float32Array(maxLag + 2); let best = 0;
+    let el = 0; for (let k = 0; k < Wp; k++) el += seg[k + minLag] * seg[k + minLag];
+    let best = 0;
     for (let l = minLag; l <= maxLag + 1; l++) {
-      let num = 0, el = 0;
-      for (let k = 0; k < Wp; k++) { const a = this.xdAt(st + k), b = this.xdAt(st + k + l); num += a * b; el += b * b; }
+      let num = 0; for (let k = 0; k < Wp; k++) num += seg[k] * seg[k + l];
       nc[l] = el > 0 ? num / Math.sqrt(e0 * el) : 0; if (l <= maxLag && nc[l] > best) best = nc[l];
+      el += seg[l + Wp] * seg[l + Wp] - seg[l] * seg[l]; if (el < 0) el = 0;
     }
     if (best < 0.6) return 0;
     for (let l = minLag + 1; l <= maxLag; l++) {
@@ -143,7 +182,7 @@ export class Take {
 
   /** LPC (次数 12) の包絡線ピークから F1〜F3 を取る */
   private formants(cd: number): number[] | null {
-    const L = this.Lf, st = cd - (L >> 1), s = new Float64Array(L), p = 12;
+    const L = this.Lf, st = cd - (L >> 1), s = new Float64Array(L), p = LPC_ORDER;
     for (let k = 0; k < L; k++) s[k] = (this.xdAt(st + k) - 0.97 * this.xdAt(st + k - 1)) * this.wf[k];
     const r = new Float64Array(p + 1);
     for (let i = 0; i <= p; i++) { let a = 0; for (let k = 0; k + i < L; k++) a += s[k] * s[k + i]; r[i] = a; }
@@ -153,11 +192,11 @@ export class Take {
       let acc = r[i]; for (let j = 1; j < i; j++) acc += a[j] * r[i - j];
       const k = -acc / e, t = a.slice(); for (let j = 1; j < i; j++) a[j] = t[j] + k * t[i - j]; a[i] = k; e *= (1 - k * k); if (e <= 0) return null;
     }
-    const top = Math.min(5000, this.srd / 2 - 150), env: number[] = [], fs: number[] = [];
-    for (let f = 100; f <= top; f += 15) {
-      const w = 2 * Math.PI * f / this.srd; let re = 0, im = 0;
-      for (let k = 0; k <= p; k++) { re += a[k] * Math.cos(w * k); im -= a[k] * Math.sin(w * k); }
-      env.push(-10 * Math.log10(re * re + im * im + 1e-20)); fs.push(f);
+    const fs = this.envF, nf = fs.length, P = p + 1, env = new Float64Array(nf), C = this.envCos, Sn = this.envSin;
+    for (let i = 0; i < nf; i++) {
+      let re = 0, im = 0; const o = i * P;
+      for (let k = 0; k <= p; k++) { re += a[k] * C[o + k]; im -= a[k] * Sn[o + k]; }
+      env[i] = -10 * Math.log10(re * re + im * im + 1e-20);
     }
     const peaks: number[] = [];
     for (let i = 1; i < env.length - 1; i++) if (env[i] > env[i - 1] && env[i] >= env[i + 1]) {
@@ -171,7 +210,7 @@ export class Take {
   }
 
   private frame(c: number): Frame {
-    const w = this.spec(c, this.Lw, this.ww), n = this.spec(c, this.Ln, this.wn);
+    const [w, n] = this.specs(c);
     if (w.mx > this.refW) this.refW = w.mx; if (n.mx > this.refN) this.refN = n.mx;
     let e = 0; const st = c - (this.Ln >> 1); let cnt = 0;
     for (let k = 0; k < this.Ln; k++) { const i = st + k; if (i >= 0 && i < this.len) { e += this.x[i] * this.x[i]; cnt++; } }

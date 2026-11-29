@@ -51,4 +51,17 @@ final class ElevenLabsTests: XCTestCase {
         cache.store([0.25, -0.5, 1], for: k)
         XCTAssertEqual(cache.load(k), [0.25, -0.5, 1])
     }
+
+    func testMigrateFromOldCacheDirectory() {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = TTSCache(directory: root.appendingPathComponent("old"))
+        let new = TTSCache(directory: root.appendingPathComponent("new"))
+        let k = old.key(text: "a", voiceID: "v", modelID: "m")
+        old.store([0.5, -0.25], for: k)
+        new.migrate(from: old.directory)
+        XCTAssertEqual(new.load(k), [0.5, -0.25])
+        XCTAssertNil(old.load(k))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.directory.path))
+    }
 }

@@ -1,4 +1,4 @@
-import { MAX_SEC } from "./constants";
+import { HOP_SEC, MAX_SEC } from "./constants";
 import { Take } from "./take";
 
 /** 完結したサンプル列を解析して Take にする */
@@ -8,14 +8,18 @@ export function analyze(x: Float32Array, sr: number): Take {
   return t.finish();
 }
 
-/** 録音の前後の無音を削って解析し直す */
+/** 前後の余白 (フレーム数) */
+const PAD_FRAMES = Math.round(0.12 / HOP_SEC);
+
+/**
+ * 録音の前後の無音を削る。解析済みのフレームをそのまま切り出すので再解析しない
+ * (停止ボタンを押した直後にメインスレッドが固まらないように)。
+ */
 export function trimAndAnalyze(raw: Take): Take {
-  const x = raw.x.subarray(0, raw.len), sr = raw.sr, fr = raw.frames;
-  const th = raw.maxRms * 0.08;
+  const fr = raw.frames, th = raw.maxRms * 0.08;
   const a = fr.findIndex(f => f.rms > th);
+  if (a < 0) return raw;
   let b = fr.length - 1;
   while (b > 0 && fr[b].rms <= th) b--;
-  if (a < 0) return analyze(x, sr);
-  const pad = Math.round(0.12 * sr), s0 = Math.max(0, a * raw.hopSamples - pad), s1 = Math.min(x.length, b * raw.hopSamples + pad);
-  return analyze(x.slice(s0, s1), sr);
+  return raw.slice(a - PAD_FRAMES, b + PAD_FRAMES + 1);
 }

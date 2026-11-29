@@ -29,7 +29,7 @@ main.ts → ui → audio → dsp
 
 ## 既知の課題 / TODO
 
-- 録音は AudioWorklet（未対応環境は ScriptProcessor にフォールバック）。解析はまだメインスレッド
+- 録音は AudioWorklet（未対応環境は ScriptProcessor にフォールバック）。解析はまだメインスレッド（録音中に逐次解析し、停止時は解析済みフレームを切り出すだけ）
 - 解析をメインスレッドで行っている → Web Worker 化（`Take` は DOM 非依存なので移しやすい）
 - 母音マップ以外の子音の定量フィードバックがない
 - Google Fonts を外部読み込み → セルフホスト（オフライン/PWA 化の前提）

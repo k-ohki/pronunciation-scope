@@ -34,6 +34,16 @@ describe("analyze", () => {
     expect(trimmed.dur).toBeLessThan(0.8);
     expect(trimmed.dur).toBeGreaterThan(0.4);
   });
+
+  it("無音削除は再解析せず、元のフレームをそのまま使う", () => {
+    const sr = 16000, x = new Float32Array(sr * 2);
+    for (let i = sr * 0.8; i < sr * 1.2; i++) x[i] = 0.5 * Math.sin(2 * Math.PI * 180 * i / sr);
+    const raw = analyze(x, sr), t = trimAndAnalyze(raw), off = raw.frames.indexOf(t.frames[0]);
+    expect(off).toBeGreaterThan(0);
+    expect(t.len).toBe(Math.min(raw.len, (off + t.frames.length) * raw.hopSamples) - off * raw.hopSamples);
+    expect(t.x[0]).toBe(raw.x[off * raw.hopSamples]);
+    expect(t.maxRms).toBe(raw.maxRms);
+  });
 });
 
 describe("synthDemo", () => {

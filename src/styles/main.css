@@ -35,6 +35,10 @@ button:hover,.btn:hover{border-color:#3a4354}
 button:disabled{opacity:.45;cursor:not-allowed}
 .rec{background:var(--rec);border-color:var(--rec);color:#fff;font-weight:700;padding:10px 20px;font-size:15px}
 .rec .dot{width:10px;height:10px;border-radius:50%;background:#fff}
+.rec kbd,.follow kbd{border-color:rgba(255,255,255,.35);color:inherit;opacity:.8}
+.follow{border-color:var(--model);color:var(--model);font-weight:700;padding:10px 16px;font-size:14px}
+.follow:hover{background:color-mix(in srgb,var(--model) 12%,var(--panel2))}
+@media (hover:none){.rec kbd,.follow kbd{display:none}}
 .rec.on .dot{border-radius:2px;animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){.rec.on .dot{animation:none}}
@@ -47,7 +51,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .opts > span{display:inline-flex;gap:6px;align-items:center}
 .scope{background:#05060a;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .scope canvas{display:block;width:100%}
-#spec{height:260px}
+#spec{height:400px}
+@media (max-width:560px){#spec{height:340px}}
 #pitch{height:78px;border-top:1px solid var(--line)}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted);align-items:center}
 .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
@@ -71,3 +76,62 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .note{font-size:12px;color:var(--muted);margin:0}
 .howto{margin:0;padding-left:1.2em;font-size:13px;color:#c9cedb;display:flex;flex-direction:column;gap:4px}
 kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-radius:4px;padding:0 4px}
+
+/* 点数 */
+.score-card{gap:8px}
+.score-card .meta{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.score-main{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.score-main .big{font-family:var(--word);font-size:64px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums;min-width:1.6em}
+.score-main .unit{color:var(--muted);font-size:13px}
+.delta{margin-left:auto;font-size:13px;color:var(--muted)}
+.delta.up{color:#7be3a0}
+.delta.best{color:#0b0d12;background:var(--you);border-radius:999px;padding:2px 10px;font-weight:700}
+.live-meter{height:6px;border-radius:3px;background:var(--panel2);overflow:hidden;display:none}
+.live-meter i{display:block;height:100%;width:0;border-radius:3px;transition:width .08s linear}
+.score-card.live .live-meter{display:block}
+.score-card.live .big{color:var(--muted)}
+.parts{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+.parts li{display:grid;grid-template-columns:8.5em 1fr 2.2em;gap:8px;align-items:center;font-size:12px}
+.parts li.na{opacity:.45}
+.parts .pl b{font-weight:500;font-size:10px;color:var(--you);border:1px solid color-mix(in srgb,var(--you) 50%,transparent);border-radius:4px;padding:0 4px;margin-left:6px}
+.parts .pb{height:6px;background:var(--panel2);border-radius:3px;overflow:hidden}
+.parts .pb i{display:block;height:100%;border-radius:3px}
+.parts .pv{text-align:right;font-family:var(--mono);font-size:12px}
+.advice{margin:2px 0 0;font-size:12.5px;color:#c9cedb;min-height:1.2em}
+#hist{width:100%;height:150px;display:block}
+.hist-foot{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.link{background:none;border:0;padding:0;color:var(--muted);text-decoration:underline;font-size:12px;cursor:pointer}
+@media (prefers-reduced-motion:reduce){.live-meter i{transition:none}}
+
+/* タブレット縦・スマホ: 1 列にし、点数を波形のすぐ下に出す (練習中にスクロールせず見えるように) */
+@media (max-width:900px){
+  .grid{display:flex;flex-direction:column;align-items:stretch}
+  .col{display:contents}
+  .practice-card{order:1}
+  .scope{order:2}
+  .score-card{order:3}
+  .opts{order:4}
+  .strips{order:5}
+  .vowel-card{order:6}
+  .el-card{order:7}
+  .howto-card{order:8}
+  #vowel{max-width:520px;margin:0 auto}
+}
+@media (min-width:561px) and (max-width:900px){
+  .score-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);column-gap:20px}
+  .score-card > .chart-head,.score-card > .score-main,.score-card > .live-meter,.score-card > .parts,.score-card > .advice{grid-column:1}
+  .score-card > #hist{grid-column:2;grid-row:1 / span 5;height:100%;min-height:150px}
+  .score-card > .hist-foot{grid-column:2}
+}
+
+/* ElevenLabs 設定 */
+.el-card summary{display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;list-style:none}
+.el-card summary::-webkit-details-marker{display:none}
+.el-card summary h2::before{content:"▸ ";color:var(--muted)}
+.el-card details[open] summary h2::before{content:"▾ "}
+.el-card .meta{font-size:12px;color:var(--muted)}
+.el-card .meta.on{color:var(--model)}
+.el-form{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.el-form label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);flex:1;min-width:0}
+.el-form input,.el-form select{font:inherit;font-size:13px;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-width:0}
+.el-row{display:flex;gap:8px;align-items:flex-end}

@@ -1,23 +1,26 @@
+// フォントも同梱する (外部と通信するのは ElevenLabs を設定したときだけ)
+import "@fontsource/zen-kaku-gothic-new/400.css";
+import "@fontsource/zen-kaku-gothic-new/700.css";
+import "@fontsource/gentium-book-plus/400.css";
+import "@fontsource/gentium-book-plus/700.css";
+import "@fontsource/jetbrains-mono/400.css";
 import "./styles/main.css";
-import { synthDemo } from "./dsp/synth";
-import { emit, setStatus } from "./events";
 import { readColors } from "./render/canvas";
 import { startRenderLoop } from "./render";
-import { state } from "./state";
 import { initOptions } from "./ui/options";
 import { initPractice } from "./ui/practice";
 import { initRecording } from "./ui/recording";
+import { initScore } from "./ui/score";
 import { initStatus } from "./ui/status";
+import { initElevenLabs } from "./ui/elevenlabs";
 import { initTakes } from "./ui/takes";
 
 readColors();
 initStatus();
-initPractice();
 initOptions();
 initRecording();
 initTakes();
-
-state.model = synthDemo();
-emit("takes");
-setStatus("例として合成音声（i→ɑ→u の母音変化）を表示中。録音ボタンで自分の声を記録できます。");
+initScore();
+initElevenLabs();
+initPractice();
 startRenderLoop();
