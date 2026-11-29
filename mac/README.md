@@ -50,8 +50,8 @@ open build/PronunciationScope.app
 ## ElevenLabs の設定
 
 画面右上の「ElevenLabs 設定」（または ⌘,）で API キーを保存し、「声の一覧を取得」で声を選びます。
-既定は `eleven_multilingual_v2` / プリセット音声 Rachel。生成結果は `~/Library/Caches/PronunciationScope/tts` にキャッシュされ、
-同じ文・声・モデルでは API を再度呼びません。
+既定は `eleven_multilingual_v2` / プリセット音声 Rachel。生成結果は `~/Library/Application Support/PronunciationScope/tts` に保存され、
+同じ文・声・モデルでは API を再度呼びません（OS に自動で消される Caches には置きません。以前の Caches の分は初回起動時に移します）。
 
 ## 構成
 

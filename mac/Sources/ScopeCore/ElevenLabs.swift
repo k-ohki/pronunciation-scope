@@ -134,11 +134,31 @@ public struct TTSCache: Sendable {
         self.directory = directory
     }
 
-    /// ~/Library/Caches/PronunciationScope/tts
+    /// ~/Library/Application Support/PronunciationScope/tts
+    /// (Caches は空き容量が減ると OS に消され、作り直しで ElevenLabs のクレジットを使うので置かない)
     public static var standard: TTSCache {
-        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        let fm = FileManager.default
+        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        return TTSCache(directory: base.appendingPathComponent("PronunciationScope/tts", isDirectory: true))
+        let cache = TTSCache(directory: support.appendingPathComponent("PronunciationScope/tts", isDirectory: true))
+        if let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            cache.migrate(from: caches.appendingPathComponent("PronunciationScope/tts", isDirectory: true))
+        }
+        return cache
+    }
+
+    /// 以前の保存場所 (Caches) に残っている音声を移す。移し終えたら古いフォルダを消す
+    public func migrate(from old: URL) {
+        let fm = FileManager.default
+        guard old.standardizedFileURL != directory.standardizedFileURL,
+              let files = try? fm.contentsOfDirectory(at: old, includingPropertiesForKeys: nil), !files.isEmpty
+        else { return }
+        try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        for f in files where f.pathExtension == "f32" {
+            let dest = directory.appendingPathComponent(f.lastPathComponent)
+            if fm.fileExists(atPath: dest.path) { try? fm.removeItem(at: f) } else { try? fm.moveItem(at: f, to: dest) }
+        }
+        if (try? fm.contentsOfDirectory(atPath: old.path))?.isEmpty ?? false { try? fm.removeItem(at: old) }
     }
 
     public func key(text: String, voiceID: String, modelID: String) -> String {
