@@ -3,15 +3,111 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>発音スコープ — 英語の音の聞き分け・言い分け練習</title>
-<meta name="description" content="日本語話者がつまずきやすい英語の音（R/L、TH、V/B など）を、聞き分け→発音→文の順に練習するブラウザアプリ。">
-<meta name="theme-color" content="#EDF1F5">
+<title>発音スコープ</title>
+<meta name="description" content="声を録音して、スペクトログラム・フォルマント・音の高さで自分の英語の発音を見る。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gentium+Book+Plus:ital,wght@0,400;0,700;1,400&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gentium+Book+Plus:ital,wght@0,400;0,700;1,400&family=JetBrains+Mono:wght@400;600&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
 </head>
 <body>
-<div id="app" class="wrap"></div>
+<div class="wrap">
+  <header>
+    <h1>発音スコープ</h1>
+    <p>声を録音して、スペクトログラム・フォルマント・音の高さで自分の英語の発音を見る。</p>
+  </header>
+
+  <nav class="chips" id="chips" aria-label="練習する音"></nav>
+
+  <div class="grid">
+    <div class="col">
+      <section class="card" aria-live="polite">
+        <div class="focus" id="focus"></div>
+        <div class="item-head">
+          <div class="item-words" id="words"></div>
+          <div class="item-ipa" id="ipa"></div>
+        </div>
+        <p class="tip" id="tip"></p>
+        <div class="controls">
+          <button class="rec" id="recBtn" type="button"><span class="dot"></span><span id="recLabel">録音</span></button>
+          <button type="button" id="ttsBtn">お手本を聞く</button>
+          <button type="button" id="ttsRecBtn" title="スピーカーの合成音声をマイクで録り、お手本にします">合成音声をお手本に録る</button>
+          <label class="btn" for="fileYou">音声ファイル<input type="file" id="fileYou" accept="audio/*"></label>
+        </div>
+        <div id="status"></div>
+      </section>
+
+      <section class="scope">
+        <canvas id="spec" aria-label="スペクトログラム"></canvas>
+        <canvas id="pitch" aria-label="音の高さ"></canvas>
+      </section>
+
+      <div class="opts">
+        <span>表示
+          <span class="seg" id="segMode">
+            <button type="button" data-v="wide" aria-pressed="true">フォルマント</button>
+            <button type="button" data-v="narrow" aria-pressed="false">倍音</button>
+          </span>
+        </span>
+        <span>周波数軸
+          <span class="seg" id="segAxis">
+            <button type="button" data-v="lin" aria-pressed="true">リニア</button>
+            <button type="button" data-v="log" aria-pressed="false">対数</button>
+          </span>
+        </span>
+        <span class="legend">
+          <label class="lt"><input type="checkbox" id="showF" checked> フォルマント</label>
+          <span><i class="sw" style="background:var(--f1)"></i>F1</span>
+          <span><i class="sw" style="background:var(--f2)"></i>F2</span>
+          <span><i class="sw" style="background:var(--f3)"></i>F3</span>
+        </span>
+      </div>
+
+      <div class="strips">
+        <div class="strip" id="stripYou" style="--c:var(--you)">
+          <h3><span class="t">あなた</span><span class="meta" id="metaYou">未録音</span></h3>
+          <canvas id="miniYou" aria-label="あなたの録音"></canvas>
+          <div class="row">
+            <button type="button" id="playYou">▶ 再生</button>
+            <button type="button" id="swapBtn" title="この録音をお手本に移す">お手本にする</button>
+          </div>
+        </div>
+        <div class="strip" id="stripModel" style="--c:var(--model)">
+          <h3><span class="t">お手本</span><span class="meta" id="metaModel"></span></h3>
+          <canvas id="miniModel" aria-label="お手本の録音"></canvas>
+          <div class="row">
+            <button type="button" id="playModel">▶ 再生</button>
+            <button type="button" id="recModel">● 録音</button>
+            <label class="btn" for="fileModel">ファイル<input type="file" id="fileModel" accept="audio/*"></label>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col">
+      <section class="card">
+        <div class="chart-head">
+          <h2>母音マップ（F1 × F2）</h2>
+          <span class="seg" id="segVoice">
+            <button type="button" data-v="m" aria-pressed="false">声 低め</button>
+            <button type="button" data-v="f" aria-pressed="true">声 高め</button>
+          </span>
+        </div>
+        <canvas id="vowel" aria-label="母音マップ"></canvas>
+        <p class="note">点＝母音を発音している間の舌の位置の目安。左ほど舌が前（F2 高い）、下ほど口が大きく開く（F1 高い）。丸は米国英語話者の平均値（Hillenbrand ほか 1995）。</p>
+      </section>
+      <section class="card">
+        <h2>使い方</h2>
+        <ol class="howto">
+          <li>上で練習する音を選ぶ</li>
+          <li>「お手本を聞く」で聞き、<b>録音</b>（<kbd>Space</kbd>）で発音。もう一度押すと停止</li>
+          <li>白・水色・緑の点（F1〜F3）と母音マップの点を、お手本と見比べる</li>
+          <li>ネイティブ音声のファイルや、自分で録った手本を「お手本」に入れると並べて比較できる</li>
+        </ol>
+        <p class="note">フォルマント＝声道の共鳴。舌と唇の形で決まり、母音や R/L の違いがここに出ます。「倍音」表示にすると声の高さの縞が見えます。</p>
+      </section>
+    </div>
+  </div>
+</div>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
