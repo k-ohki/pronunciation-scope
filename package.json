@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "発音スコープ — 録音からスペクトログラム・フォルマント・ピッチで英語の発音を見るブラウザアプリ",
+  "description": "発音スコープ — 日本語話者向けの英語の音の聞き分け・発音練習ブラウザアプリ",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

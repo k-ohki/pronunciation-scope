@@ -1,48 +1,53 @@
 # 発音スコープ (Pronunciation Scope)
 
-声を録音して、**スペクトログラム・フォルマント・音の高さ**で自分の英語の発音を「見る」ブラウザアプリ。
-サーバー不要。音声は端末の外に出ません。
+日本語話者がつまずきやすい英語の音（R/L、TH、V/B、F/H、母音の対など10組）を、
+**聞き分け → 発音 → 文** の順に練習するブラウザアプリ。サーバー不要。
 
 **公開URL**: https://k-ohki.github.io/pronunciation-scope/
 
-**Mac アプリ版**: [mac/](mac/README.md)（SwiftUI。録音の安定化と ElevenLabs によるお手本生成に対応）
+## 練習のしかた
 
-**iPad 版**: [ios/](ios/README.md)（Mac 版と同じコードを Xcode でビルド）
+| タブ | やること | 仕組み |
+|---|---|---|
+| コツ | 2つの音の口・舌の動かし方と、日本語話者がやりがちな置き換え | — |
+| 聞き分け | 読み上げられた語が最小対のどちらかを選ぶ（10問） | 高変動音声訓練 (HVPT) にならい、毎回ちがう英語の声・速さで読み上げ。苦手な語を優先して出題 |
+| 発音 | 1語ずつ言い、狙った語として伝わったかを判定 | ブラウザの音声認識の候補から「狙った語／相手の語／どちらでもない」を判定。自分の声とお手本を交互に聞ける |
+| 文で練習 | 対象の音を含む文を読み、伝わらなかった語を色で表示 | 認識結果と手本の文を語単位で対応づけ |
+
+正答率は項目ごとにこの端末の localStorage に保存され、一覧で「次はこれ」を提示します。
+
+### 対応ブラウザ
+
+- 聞き分け: 読み上げ (Web Speech Synthesis) に対応した主要ブラウザ。声の種類は OS に入っている英語音声に依存します。
+- 発音・文の判定: 音声認識 (Web Speech Recognition) に対応した Chrome / Edge / Safari。Chrome では音声が Google のサーバーで処理されます。Firefox は判定非対応。
 
 ## 開発
 
 ```bash
 npm install
 npm run dev        # 開発サーバー
-npm test           # DSP のユニットテスト (Vitest)
+npm test           # 判定・出題・記録ロジックのテスト (Vitest)
 npm run build      # 型チェック + 本番ビルド → dist/
 ```
 
-マイク入力は HTTPS または `localhost` が必要です（Pages・`npm run dev` はどちらも OK）。
-
-## 公開 (GitHub Pages)
-
-`main` への push で `.github/workflows/deploy.yml` が自動デプロイします。
-初回のみ、リポジトリの **Settings → Pages → Source** を **GitHub Actions** に設定してください。
+マイク入力は HTTPS または `localhost` が必要です。
 
 ## 構成
 
 ```
 src/
-  content/   練習データ (ITEMS) と母音の基準値。コンテンツ追加はここだけ
-  dsp/       純粋な信号処理 (FFT / LPC フォルマント / ピッチ)。DOM 非依存でテスト可能
-  audio/     AudioContext・録音・再生・TTS・ファイル読み込み
-  render/    Canvas 描画 (スペクトログラム / ピッチ / 母音マップ)
-  ui/        DOM のイベント配線
-  state.ts   アプリ状態 (単一ストア)
-  events.ts  audio → ui を疎結合にする小さなイベントバス
-tests/       DSP のテスト
-mac/         macOS ネイティブ版 (Swift Package)
-ios/         iPad 版の Xcode プロジェクト (mac/ のソースを共有)
+  content/contrasts.ts  練習データ（最小対・文・口の動かし方）。内容の追加はここだけ
+  core/                 DOM 非依存の純粋ロジック（判定・出題・学習記録）。tests/ でテスト
+  audio/                読み上げ・音声認識・録音
+  ui/                   画面（一覧 / 各練習タブ）
+  styles/main.css
 ```
 
-設計の詳細と今後の拡張方針は [docs/architecture.md](docs/architecture.md)。
+`main` への push で GitHub Pages に自動デプロイします。
+
+`mac/` と `ios/` は旧版（スペクトログラム表示）のネイティブアプリで、このWeb版とは独立しています。
 
 ## 参考
 
-母音の平均値: Hillenbrand et al. (1995), *Acoustic characteristics of American English vowels*.
+- Logan, Lively & Pisoni (1991); Lively et al. (1994) — 日本語話者の /r/–/l/ 高変動音声訓練
+- Uchihara, Karas & Thomson — HVPT のメタ分析
