@@ -2,18 +2,28 @@ import { Take } from "../dsp/take";
 import { trimAndAnalyze } from "../dsp/analyze";
 import { emit, setStatus } from "../events";
 import { state, invalidate, type Slot } from "../state";
+import { OnlineAligner } from "../score/align";
+import { takeFeats } from "../score/features";
+
+/** 録音が終わったときの受け取り先 (practice が登録する) */
+let onRecorded: (slot: Slot, t: Take) => void = () => {};
+export function setRecordedHandler(fn: (slot: Slot, t: Take) => void): void { onRecorded = fn; }
 import { ensureCtx } from "./context";
 import { stopPlay } from "./player";
 
-/** メインスレッドが忙しくても音が欠けないよう、取り込みは AudioWorklet 側で行う */
+/**
+ * メインスレッドが忙しくても音が欠けないよう、取り込みは AudioWorklet 側で行う。
+ * 512 サンプル (48 kHz で約 11 ms) ごとに送り、表示の遅れを小さくする。
+ */
+const CHUNK = 512;
 const WORKLET_SRC = `
 class Cap extends AudioWorkletProcessor {
-  constructor() { super(); this.b = new Float32Array(2048); this.n = 0; }
+  constructor() { super(); this.b = new Float32Array(${CHUNK}); this.n = 0; }
   process(inputs) {
     const c = inputs[0][0];
     if (c) for (let k = 0; k < c.length; k++) {
       this.b[this.n++] = c[k];
-      if (this.n === 2048) { this.port.postMessage(this.b, [this.b.buffer]); this.b = new Float32Array(2048); this.n = 0; }
+      if (this.n === ${CHUNK}) { this.port.postMessage(this.b, [this.b.buffer]); this.b = new Float32Array(${CHUNK}); this.n = 0; }
     }
     return true;
   }
@@ -33,7 +43,7 @@ async function createCaptureNode(ctx: AudioContext, onChunk: (c: Float32Array) =
       return node;
     } catch { /* ScriptProcessor にフォールバック */ }
   }
-  const node = ctx.createScriptProcessor(2048, 1, 1);
+  const node = ctx.createScriptProcessor(1024, 1, 1);
   node.onaudioprocess = e => onChunk(new Float32Array(e.inputBuffer.getChannelData(0)));
   return node;
 }
@@ -79,9 +89,11 @@ async function begin(slot: Slot, onStarted?: () => void): Promise<void> {
   const node = await createCaptureNode(ctx, c => { if (state.live === live && live.push(c)) stopRec(); });
   const mute = ctx.createGain(); mute.gain.value = 0;
   state.node = node; state.live = live; state.liveSlot = slot; state.sel = slot;
+  state.aligner = slot === "you" && state.model ? new OnlineAligner(takeFeats(state.model)) : null;
+  if (slot === "you") { state.result = null; emit("score"); }
   state.src.connect(state.node); state.node.connect(mute); mute.connect(ctx.destination);
   emit("recording");
-  setStatus(slot === "you" ? "録音中… 発音したらもう一度押して停止（最長 8 秒）" : "お手本を録音中…");
+  setStatus(slot === "you" ? "録音中… 言い終わって少し黙ると自動で止まります（最長 8 秒）" : "お手本を録音中…");
   emit("takes");
   onStarted?.();
 }
@@ -89,17 +101,16 @@ async function begin(slot: Slot, onStarted?: () => void): Promise<void> {
 export function stopRec(): void {
   if (!state.live) return;
   const raw = state.live, slot = state.liveSlot!;
-  state.live = null; state.liveSlot = null;
+  state.live = null; state.liveSlot = null; state.aligner = null;
   try { if (state.node instanceof AudioWorkletNode) state.node.port.onmessage = null; state.node?.disconnect(); state.src?.disconnect(); } catch { /* 既に切断済み */ }
   state.node = state.src = null;
   releaseTimer = setTimeout(releaseMic, KEEP_MIC_MS);
   emit("recording");
   raw.finish();
-  if (raw.maxRms < 0.004) { setStatus("音がほとんど入っていません。マイクに近づいてもう一度。", true); invalidate(); emit("takes"); return; }
+  if (raw.maxRms < 0.004) { state.ttsCapture = false; setStatus("音がほとんど入っていません。マイクに近づいてもう一度。", true); invalidate(); emit("takes"); emit("score"); return; }
   const t = trimAndAnalyze(raw);
-  if (slot === "you") state.you = t; else { state.model = t; state.modelLabel = state.ttsCapture ? "合成音声" : "録音"; }
-  state.ttsCapture = false; state.sel = slot; emit("takes");
-  const voiced = t.frames.filter(f => f.f0); const mf0 = voiced.length ? voiced.reduce((a, f) => a + f.f0, 0) / voiced.length : 0;
-  setStatus(`録音完了 ${t.dur.toFixed(2)} 秒${mf0 ? ` · 平均の声の高さ ${Math.round(mf0)} Hz` : ""}`);
+  state.sel = slot;
+  onRecorded(slot, t);
+  state.ttsCapture = false;
   invalidate();
 }

@@ -1,4 +1,6 @@
 import { state } from "../state";
+import { tickLive } from "../practice";
+import { renderLiveScore } from "../ui/score";
 import { drawSpec } from "./spectrogram";
 import { drawPitch } from "./pitch";
 import { drawMini } from "./mini";
@@ -16,7 +18,8 @@ function drawAll(): void {
 /** 録音中は解析を進め、dirty のときだけ再描画する */
 export function startRenderLoop(): void {
   const loop = () => {
-    if (state.live) { state.live.process(false, 8); state.dirty = true; }
+    if (state.live) { state.live.process(false, 8); tickLive(); state.dirty = true; }
+    renderLiveScore();
     if (state.play) state.dirty = true;
     if (state.dirty) { state.dirty = false; drawAll(); }
     requestAnimationFrame(loop);

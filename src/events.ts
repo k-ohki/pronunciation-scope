@@ -5,6 +5,8 @@ export interface AppEvents {
   recording: void;
   /** あなた / お手本の Take が入れ替わった・選択が変わった */
   takes: void;
+  /** 採点結果が出た (null = 消えた) */
+  score: void;
 }
 
 type Handler<T> = (payload: T) => void;
