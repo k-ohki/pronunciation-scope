@@ -20,22 +20,41 @@ export function drawVowel(cv: HTMLCanvasElement): void {
   g.fillText("← 舌が前   F2 (Hz)   舌が奥 →", m.l, m.t - 6);
   g.save(); g.translate(12, m.t + ph / 2); g.rotate(-Math.PI / 2); g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("F1 (Hz)  口が開く →", 0, 0); g.restore();
   const clip = () => { g.save(); g.beginPath(); g.rect(m.l, m.t, pw, ph); g.clip(); };
-  const trail = (t: Take | null, color: string) => {
-    if (!t) return; clip(); g.fillStyle = color;
+  // あなたの声をお手本の話者に合わせて伸縮して比べる (男女差などを補正)
+  const scale = state.liveSlot === "you" && state.aligner ? state.aligner.scale : state.result?.scale ?? 1;
+  const pathOf = (t: Take | null, color: string, sc: number, width: number) => {
+    if (!t) return; clip();
+    g.strokeStyle = color; g.lineWidth = width; g.lineJoin = "round"; g.lineCap = "round"; g.globalAlpha = 0.55;
+    g.beginPath(); let prev: number[] | null = null;
+    for (const f of t.frames) {
+      // 途切れや、検出の飛び (隣のフレームから 25% 以上) では線をつながない
+      if (!f.F) { prev = null; continue; }
+      const x = X(f.F[1] * sc), y = Y(f.F[0] * sc);
+      const jump = prev && (Math.abs(f.F[0] / prev[0] - 1) > 0.25 || Math.abs(f.F[1] / prev[1] - 1) > 0.25);
+      if (prev && !jump) g.lineTo(x, y); else g.moveTo(x, y);
+      prev = f.F;
+    }
+    g.stroke(); g.globalAlpha = 1;
+    g.fillStyle = color;
     for (const f of t.frames) {
       if (!f.F) continue;
-      g.globalAlpha = Math.min(1, 0.25 + f.rms / (t.maxRms || 1)) * 0.75;
-      g.beginPath(); g.arc(X(f.F[1]), Y(f.F[0]), 2.4, 0, 7); g.fill();
+      g.globalAlpha = Math.min(1, 0.25 + f.rms / (t.maxRms || 1)) * 0.8;
+      g.beginPath(); g.arc(X(f.F[1] * sc), Y(f.F[0] * sc), 2.2, 0, 7); g.fill();
     }
     g.globalAlpha = 1; g.restore();
   };
-  trail(state.liveSlot === "model" && state.live ? state.live : state.model, COL.model);
-  trail(state.liveSlot === "you" && state.live ? state.live : state.you, COL.you);
+  pathOf(state.liveSlot === "model" && state.live ? state.live : state.model, COL.model, 1, 3);
+  pathOf(state.liveSlot === "you" && state.live ? state.live : state.you, COL.you, scale, 2);
   if (state.live) {
+    const sc = state.liveSlot === "you" ? scale : 1;
     for (let i = state.live.frames.length - 1; i >= Math.max(0, state.live.frames.length - 8); i--) {
       const f = state.live.frames[i];
-      if (f.F) { clip(); g.strokeStyle = "#fff"; g.lineWidth = 2; g.beginPath(); g.arc(X(f.F[1]), Y(f.F[0]), 8, 0, 7); g.stroke(); g.restore(); break; }
+      if (f.F) { clip(); g.strokeStyle = "#fff"; g.lineWidth = 2.5; g.beginPath(); g.arc(X(f.F[1] * sc), Y(f.F[0] * sc), 9, 0, 7); g.stroke(); g.restore(); break; }
     }
+  }
+  if (Math.abs(scale - 1) > 0.03) {
+    g.font = `10px ${UI_FONT}`; g.textAlign = "right"; g.textBaseline = "bottom"; g.fillStyle = COL.muted;
+    g.fillText(`あなたの声を ×${scale.toFixed(2)} で補正して表示`, m.l + pw - 4, m.t + ph - 4);
   }
   const V = VOWELS[state.voice], hl = ITEMS[state.item].vowels;
   for (const k in V) {

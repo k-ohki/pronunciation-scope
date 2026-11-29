@@ -1,5 +1,7 @@
 import type { Take } from "./dsp/take";
 import type { VoiceType } from "./content/vowels";
+import type { OnlineAligner } from "./score/align";
+import type { ScoreResult } from "./score/score";
 
 export type Slot = "you" | "model";
 
@@ -30,6 +32,10 @@ export interface AppState {
   play: PlayState | null;
   ttsCapture: boolean;
   modelLabel: string;
+  /** 録音中のお手本への追従 (あなたの録音のみ) */
+  aligner: OnlineAligner | null;
+  /** 直近の採点結果 (you と model の比較) */
+  result: ScoreResult | null;
   /** 再描画が必要か */
   dirty: boolean;
 }
@@ -38,7 +44,7 @@ export const state: AppState = {
   item: 0, mode: "wide", axis: "lin", voice: "f", showF: true,
   you: null, model: null, sel: "model",
   live: null, liveSlot: null, ctx: null, stream: null, node: null, src: null,
-  play: null, ttsCapture: false, modelLabel: "合成デモ i→ɑ→u", dirty: true,
+  play: null, ttsCapture: false, modelLabel: "", aligner: null, result: null, dirty: true,
 };
 
 export const invalidate = (): void => { state.dirty = true; };

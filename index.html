@@ -2,25 +2,23 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>発音スコープ</title>
-<meta name="description" content="声を録音して、スペクトログラム・フォルマント・音の高さで自分の英語の発音を見る。">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gentium+Book+Plus:ital,wght@0,400;0,700;1,400&family=JetBrains+Mono:wght@400;600&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
+<meta name="description" content="お手本と自分の声を、スペクトログラム・フォルマント・音の高さでリアルタイムに比べる英語の発音練習。音声は端末の外に出ません。">
 </head>
 <body>
 <div class="wrap">
   <header>
     <h1>発音スコープ</h1>
-    <p>声を録音して、スペクトログラム・フォルマント・音の高さで自分の英語の発音を見る。</p>
+    <p>お手本と自分の声を、スペクトログラム・フォルマント・音の高さでリアルタイムに比べる。音声は端末の外に出ません。</p>
   </header>
 
   <nav class="chips" id="chips" aria-label="練習する音"></nav>
 
   <div class="grid">
     <div class="col">
-      <section class="card" aria-live="polite">
+      <section class="card practice-card" aria-live="polite">
         <div class="focus" id="focus"></div>
         <div class="item-head">
           <div class="item-words" id="words"></div>
@@ -28,8 +26,9 @@
         </div>
         <p class="tip" id="tip"></p>
         <div class="controls">
-          <button class="rec" id="recBtn" type="button"><span class="dot"></span><span id="recLabel">録音</span></button>
-          <button type="button" id="ttsBtn">お手本を聞く</button>
+          <button class="rec" id="recBtn" type="button"><span class="dot"></span><span id="recLabel">録音</span><kbd>Space</kbd></button>
+          <button type="button" class="follow" id="followBtn">お手本を聞いてまねる<kbd>Enter</kbd></button>
+          <button type="button" id="ttsBtn">合成音声で聞く</button>
           <button type="button" id="ttsRecBtn" title="スピーカーの合成音声をマイクで録り、お手本にします">合成音声をお手本に録る</button>
           <label class="btn" for="fileYou">音声ファイル<input type="file" id="fileYou" accept="audio/*"></label>
         </div>
@@ -37,7 +36,7 @@
       </section>
 
       <section class="scope">
-        <canvas id="spec" aria-label="スペクトログラム"></canvas>
+        <canvas id="spec" aria-label="お手本とあなたのスペクトログラム"></canvas>
         <canvas id="pitch" aria-label="音の高さ"></canvas>
       </section>
 
@@ -84,7 +83,16 @@
     </div>
 
     <div class="col">
-      <section class="card">
+      <section class="card score-card" id="scoreCard" aria-live="polite">
+        <div class="chart-head"><h2>点数</h2><span class="meta" id="scoreMeta"></span></div>
+        <div class="score-main"><span class="big" id="scoreBig">–</span><span class="unit">/ 100</span><span class="delta" id="scoreDelta"></span></div>
+        <div class="live-meter" id="liveMeter" aria-hidden="true"><i></i></div>
+        <ul class="parts" id="parts"></ul>
+        <p class="advice" id="advice"></p>
+        <canvas id="hist" aria-label="点数の推移"></canvas>
+        <div class="hist-foot"><span class="note">点＝各回 · 線＝直近5回の平均 · 点線＝ベスト</span><button type="button" class="link" id="histClear" hidden>記録を消す</button></div>
+      </section>
+      <section class="card vowel-card">
         <div class="chart-head">
           <h2>母音マップ（F1 × F2）</h2>
           <span class="seg" id="segVoice">
@@ -93,17 +101,17 @@
           </span>
         </div>
         <canvas id="vowel" aria-label="母音マップ"></canvas>
-        <p class="note">点＝母音を発音している間の舌の位置の目安。左ほど舌が前（F2 高い）、下ほど口が大きく開く（F1 高い）。丸は米国英語話者の平均値（Hillenbrand ほか 1995）。</p>
+        <p class="note">水色の線＝お手本、橙＝あなた、白い輪＝いま出している音。左ほど舌が前（F2 高い）、下ほど口が大きく開く（F1 高い）。丸は米国英語話者の平均値（Hillenbrand ほか 1995）。</p>
       </section>
-      <section class="card">
+      <section class="card howto-card">
         <h2>使い方</h2>
         <ol class="howto">
-          <li>上で練習する音を選ぶ</li>
-          <li>「お手本を聞く」で聞き、<b>録音</b>（<kbd>Space</kbd>）で発音。もう一度押すと停止</li>
-          <li>白・水色・緑の点（F1〜F3）と母音マップの点を、お手本と見比べる</li>
-          <li>ネイティブ音声のファイルや、自分で録った手本を「お手本」に入れると並べて比較できる</li>
+          <li>練習する音を選び、お手本を用意する（「合成音声をお手本に録る」、ネイティブ音声のファイル、うまく言えた自分の録音）。お手本はこの端末に保存されます</li>
+          <li><kbd>Enter</kbd> でお手本を聞いてすぐまねる。<kbd>Space</kbd> ならそのまま録音。言い終わって少し黙ると自動で止まり、採点されます</li>
+          <li>話している間、上段のお手本に「いまここ」の線が進み、下段にはお手本のフォルマントが太い帯で重なります。点が帯に乗れば合っています</li>
+          <li>下の色の帯が赤いところがずれの大きい部分。点数の推移を見ながら繰り返しましょう</li>
         </ol>
-        <p class="note">フォルマント＝声道の共鳴。舌と唇の形で決まり、母音や R/L の違いがここに出ます。「倍音」表示にすると声の高さの縞が見えます。</p>
+        <p class="note">点数は目安です。声道の長さ（男女差）と声の高さの違いは補正しています。録音・解析・保存はすべてこのブラウザの中だけで行い、音声をどこにも送りません。合成音声も端末内の声だけを使います。</p>
       </section>
     </div>
   </div>
